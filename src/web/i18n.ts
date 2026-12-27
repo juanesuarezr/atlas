@@ -3,11 +3,20 @@ import es from './es.ts'
 
 export type Lang = 'en' | 'es'
 let lang: Lang = 'en'
-export const setLang = (l: Lang) => { lang = l; document.documentElement.lang = l }
+export const setLang = (l: Lang) => { lang = l; if (typeof document !== 'undefined') document.documentElement.lang = l }
 export const getLang = () => lang
+const ONE: Record<string, string> = { nights: 'night', activities: 'activity', days: 'day', stops: 'stop', connections: 'connection', conflicts: 'conflict', rooms: 'room', offers: 'offer', cities: 'city', destinations: 'destination', noches: 'noche', actividades: 'actividad', 'días': 'día', escalas: 'escala', conflictos: 'conflicto', habitaciones: 'habitación', ofertas: 'oferta', ciudades: 'ciudad', recargas: 'recarga', tramos: 'tramo', minutos: 'minuto' }
+const ERRORS = ['{x} is locked in place', '{x} is locked', 'No free slot fits {x} in {y}', 'No free slot fits {x}', 'No plausible connection between {x} and {y}', 'No {x} option between these cities', '{x} not found']
+/** Planning rules raise finished English sentences; this finds the template behind one and translates it. */
+export function tError(text: string): string {
+  if (lang === 'en' || es[text]) return t(text)
+  for (const e of ERRORS) { const m = text.match(new RegExp(`^${e.replace(/\{(\w)\}/g, '(?<$1>.+)')}$`)); if (m) return t(e, m.groups) }
+  return text
+}
 /** English text is the key. A missing translation falls back to English, and tests list what is missing. */
 export function t(text: string, params?: Record<string, string | number>): string {
-  const s = lang === 'es' ? (es[text] ?? text) : text
+  let s = lang === 'es' ? (es[text] ?? text) : text
+  if (params?.n === 1) s = s.replace(/(?<=\{n\} )\p{L}+( \p{L}+)?/u, (w) => w.split(' ').map((x) => ONE[x] ?? x).join(' '))
   return params ? s.replace(/\{(\w+)\}/g, (all, k) => (k in params ? String(params[k]) : all)) : s
 }
 /** Parameters named money or money2 hold minor units and are formatted by the caller's currency. */

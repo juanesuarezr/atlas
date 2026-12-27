@@ -2,7 +2,7 @@ import { Compass, Layers, Maximize2, Minus, Mountain, Play, Plus, Redo2, Rotate3
 import { useEffect, useRef, useState } from 'react'
 import { MODES, type AppMode } from '../domain/commands.ts'
 import { Ask } from './Ask.tsx'
-import { t } from './i18n.ts'
+import { t, tError } from './i18n.ts'
 import { BudgetView } from './panels/Budget.tsx'
 import { Compare } from './panels/Compare.tsx'
 import { defaultRequest, Explore } from './panels/Explore.tsx'
@@ -67,6 +67,6 @@ export function App() {
     {s.preview && trip && <Preview trip={trip} />}
     {trip && <Printable trip={trip} />}
     {s.settings && <Settings />}{tripsOpen && <Trips onClose={() => setTrips(false)} />}
-    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : t(s.notice!.text)}</div>}
+    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}</div>}
   </div>
 }

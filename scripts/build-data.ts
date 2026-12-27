@@ -54,6 +54,14 @@ const CLASSES: [string, string, number][] = [
 ]
 const wide = new Set(['interlaken', 'lucerne', 'como', 'bali', 'phuket', 'siem-reap', 'cancun', 'punta-cana', 'san-jose-cr', 'cusco', 'cape-town', 'cairo'])
 
+/** Dense cities time out on the direct query, so this one narrows by fame before asking for classes. */
+const dense = (lat: number, lon: number, radius: number, min: number) => `SELECT ?i ?iLabel ?iDescription ?c ?links ?img ?ks WITH { SELECT ?i (SAMPLE(?c0) AS ?c) (SAMPLE(?l) AS ?links) WHERE {
+  SERVICE wikibase:around { ?i wdt:P625 ?c0. bd:serviceParam wikibase:center "Point(${lon} ${lat})"^^geo:wktLiteral; wikibase:radius "${radius}". }
+  ?i wikibase:sitelinks ?l. FILTER(?l > ${min}) } GROUP BY ?i ORDER BY DESC(?l) LIMIT 400 } AS %near
+WITH { SELECT ?i (GROUP_CONCAT(DISTINCT ?k;separator=",") AS ?ks) WHERE { INCLUDE %near ?i wdt:P31/wdt:P279* ?k. VALUES ?k { ${CLASSES.map((c) => 'wd:' + c[0]).join(' ')} } } GROUP BY ?i } AS %typed
+WHERE { INCLUDE %near INCLUDE %typed FILTER NOT EXISTS { ?i wdt:P576 [] } FILTER NOT EXISTS { ?i wdt:P5817 wd:Q56651571 } OPTIONAL { ?i wdt:P18 ?img }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,es,fr,de,it". } } ORDER BY DESC(?links) LIMIT 80`
+
 async function wikidata(lat: number, lon: number, radius: number) {
   const q = `SELECT ?i ?iLabel ?iDescription ?c ?links ?img (GROUP_CONCAT(DISTINCT ?k;separator=",") AS ?ks) WHERE {
   SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${lon} ${lat})"^^geo:wktLiteral; wikibase:radius "${radius}". }
@@ -64,7 +72,8 @@ async function wikidata(lat: number, lon: number, radius: number) {
   OPTIONAL { ?i wdt:P18 ?img }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,es,fr,de,it". }
 } GROUP BY ?i ?iLabel ?iDescription ?c ?links ?img ORDER BY DESC(?links) LIMIT 60`
-  const json = JSON.parse(await get('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), undefined, 2000, 3))
+  const ask = (text: string, attempts: number) => get('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(text), undefined, 2000, attempts)
+  const json = JSON.parse(await ask(q, 0).catch(() => ask(dense(lat, lon, radius, 14), 2)).catch(() => ask(dense(lat, lon, radius, 30), 4)))
   const seen = new Set<string>()
   return json.results.bindings.flatMap((b: any) => {
     const qid = b.i.value.split('/').pop()
@@ -155,7 +164,7 @@ for (const { id, lat, lon } of cities.toSorted((a, b) => priority(a.id) - priori
     })
   })
   at(id).climate = climate
-  const found = await tryOr('places ' + id, [] as any[], async () => { const r = wide.has(id) ? 25 : 11; try { return await wikidata(lat, lon, r) } catch { return wikidata(lat, lon, Math.ceil(r / 2)) } /* dense cities can time out at full radius */ })
+  const found = await tryOr('places ' + id, [] as any[], () => wikidata(lat, lon, wide.has(id) ? 25 : 11))
   if (found.length) await tryOr('osm ' + id, undefined, async () => {
     const box = wide.has(id) ? 0.35 : 0.2
     for (const e of await overpass(`[out:json][timeout:90];nwr["wikidata"~"^(${found.map((p: any) => p.id).join('|')})$"](${lat - box},${lon - box * 1.4},${lat + box},${lon + box * 1.4});out tags center;`)) {

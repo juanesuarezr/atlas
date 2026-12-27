@@ -43,8 +43,8 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota'): C
   const s = ` ${plain(text)} `
   const assumptions: Msg[] = [], questions: Msg[] = [], unsupported: Msg[] = []
   const names = cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), ...(ALIAS[c.id] ?? [])].map((w) => ({ id: c.id, w })))
-  const mentions = [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = s.search(new RegExp(`\\b${w}\\b`)); return at < 0 ? [] : [{ id: names.find((n) => n.w === w)!.id, at }] }).sort((a, b) => a.at - b.at)
-  const originHit = mentions.find((m) => /\b(from|desde|leaving|departing|saliendo de)\s+$/.test(s.slice(0, m.at)))
+  const mentions = [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = s.search(new RegExp(`\\b${w}\\b`)); return at < 0 ? [] : [{ id: names.find((n) => n.w === w)!.id, at, end: at + w.length }] }).sort((a, b) => a.at - b.at)
+  const originHit = mentions.find((m) => /\b(from|desde|leaving|departing|saliendo de)\s+$/.test(s.slice(0, m.at))) ?? mentions.find((m, i) => !i && mentions[1] && /^\s*(to|a|hasta|->|→|-)\s*$/.test(s.slice(m.end, mentions[1].at)))
   const originId = originHit?.id ?? home
   if (!originHit) assumptions.push(['Leaving from {city}', { city: city(originId).name }])
   let cityIds = [...new Set(mentions.map((m) => m.id))].filter((id) => id !== originHit?.id)

@@ -28,6 +28,6 @@ export function Prepare({ trip }: { trip: Trip }) {
     <ul className="lines">{sched.map((s) => { const k = s.city.climate[+s.arrive.slice(5, 7) - 1]; return <li key={s.stop.id}><span>{s.city.name}<small>{date(s.arrive)}</small></span><b>{k ? `${Math.round(k.hi)}° / ${Math.round(k.lo)}°, ${t('{n} wet days', { n: k.wetDays })}` : t('No climate data')}</b></li> })}</ul>
     <h3>{t('Suggested packing')}</h3>
     <ul className="plain">{pack.map((p) => <li key={p}>{p}</li>)}</ul>
-    <p className="source">{t('Links opened on {d}. Climate: monthly averages 2023 to 2025, Open-Meteo archive, CC BY 4.0. Practical facts are general reference.', { d: date(LINKS_CHECKED, 'long') })}</p>
+    <p className="source">{t('Links reviewed on {d}. Some official sites refuse automated checks, so open them yourself. Climate: monthly averages 2023 to 2025, Open-Meteo archive, CC BY 4.0. Practical facts are general reference.', { d: date(LINKS_CHECKED, 'long') })}</p>
   </>
 }
