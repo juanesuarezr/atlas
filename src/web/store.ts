@@ -1,0 +1,218 @@
+import { z } from 'zod'
+import { create } from 'zustand'
+import { diffTrips, execute, interpretEdit, LAYERS, UiAction, type AppMode, type CommandName, type LayerId } from '../domain/commands.ts'
+import type { LngLat } from '../domain/geo.ts'
+import { migrate } from '../domain/export.ts'
+import { createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
+import { demoFlights } from '../domain/providers.ts'
+import { flightSearchFor, LockedError, PlanError, uid } from '../domain/trip.ts'
+import { Trip, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
+import { bundledRates } from '../domain/world.ts'
+import type { AgentEvent } from '../server/agent.ts'
+import type { ProviderReport } from '../server/registry.ts'
+import type { ProviderInfo } from '../server/registry.ts'
+import type { LogEntry } from '../server/net.ts'
+import { setLang, type Lang } from './i18n.ts'
+
+export type Version = { at: string; label: string; trip: Trip }
+export type Panel = 'overview' | 'flights' | 'stay' | 'day' | 'prepare' | 'road'
+export type ChatLine = { id: string; role: 'user' | 'assistant'; text: string; tools: { name: string; ok: boolean; error?: string }[] }
+export type Status = { version: string; ai: { ready: boolean; name: string; detail: string }; providers: ProviderInfo[]; requests: LogEntry[]; cache: { entries: number; pending: number } }
+export type Offers = { key: string; loading: boolean; offers: FlightOffer[]; reports: ProviderReport[]; at: string }
+
+const KEY = 'atlas.v1'
+const Saved = z.object({ trips: z.array(z.unknown()), versions: z.record(z.string(), z.array(z.object({ at: z.string(), label: z.string(), trip: z.unknown() }))).default({}), activeId: z.string().nullable(), lang: z.enum(['en', 'es']).default('en'), quality: z.enum(['high', 'low']).default('high'), layers: z.record(z.string(), z.boolean()).default({}) })
+const defaultLayers: Record<LayerId, boolean> = { airports: true, attractions: true, stays: true, restaurants: false, terrain: true, buildings: true, transit: true, night: true, alternatives: true, graticule: false }
+
+/** Reads saved trips one by one. Anything unreadable is set aside, never deleted. */
+function load() {
+  const out = { trips: {} as Record<string, Trip>, versions: {} as Record<string, Version[]>, activeId: null as string | null, lang: (navigator.language.startsWith('es') ? 'es' : 'en') as Lang, quality: 'high' as 'high' | 'low', layers: defaultLayers, damaged: 0 }
+  const raw = localStorage.getItem(KEY)
+  if (!raw) return out
+  try {
+    const s = Saved.parse(JSON.parse(raw))
+    for (const x of s.trips) { const t = Trip.safeParse(migrate(x)); if (t.success) out.trips[t.data.id] = t.data; else out.damaged++ }
+    for (const [id, list] of Object.entries(s.versions)) if (out.trips[id]) out.versions[id] = list.flatMap((v) => { const t = Trip.safeParse(migrate(v.trip)); return t.success ? [{ ...v, trip: t.data }] : [] })
+    out.activeId = s.activeId && out.trips[s.activeId] ? s.activeId : (Object.keys(out.trips)[0] ?? null)
+    out.lang = s.lang; out.quality = s.quality
+    out.layers = Object.fromEntries(LAYERS.map((l) => [l, s.layers[l] ?? defaultLayers[l]])) as Record<LayerId, boolean>
+  } catch { out.damaged++ }
+  if (out.damaged) localStorage.setItem(`${KEY}.damaged.${Date.now()}`, raw)
+  return out
+}
+const boot = load()
+setLang(boot.lang)
+
+export type LiveRoad = { minutes: number; km: number; path: LngLat[]; hasToll: boolean; hasFerry: boolean; elevation?: [number, number][]; source: Source }
+export type State = {
+  trips: Record<string, Trip>; versions: Record<string, Version[]>; activeId: string | null; past: Trip[]; future: Trip[]
+  mode: AppMode; panel: Panel; stopId: string | null; day: number; focusPlace: string | null; highlight: string | null
+  request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null
+  rates: Rates; status: Status | null; offline: boolean; offers: Offers | null
+  proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
+  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; roads: Record<string, LiveRoad>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean } | null; saveError: boolean; savedAt: string | null
+}
+export const useAtlas = create<State>(() => ({
+  trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
+  mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
+  request: null, exploring: null, hovered: null, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
+  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, roads: {}, undocked: false, saveError: false, savedAt: null,
+  notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
+}))
+const get = useAtlas.getState
+export const set = useAtlas.setState
+export const useTrip = () => useAtlas((s) => (s.activeId ? (s.trips[s.activeId] ?? null) : null))
+const active = () => { const s = get(); return s.activeId ? (s.trips[s.activeId] ?? null) : null }
+export const say = (text: string, extra: { undo?: boolean; bad?: boolean } = {}) => set({ notice: { text, ...extra } })
+
+// ---------------------------------------------------------------- saving
+function persist() {
+  const s = get()
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ trips: Object.values(s.trips), versions: s.versions, activeId: s.activeId, lang: s.lang, quality: s.quality, layers: s.layers }))
+    set({ saveError: false, savedAt: new Date().toISOString() })
+  } catch { set({ saveError: true }) }
+}
+let timer: ReturnType<typeof setTimeout> | undefined
+useAtlas.subscribe((s, p) => { if (s.trips !== p.trips || s.versions !== p.versions || s.activeId !== p.activeId || s.lang !== p.lang || s.quality !== p.quality || s.layers !== p.layers) { clearTimeout(timer); timer = setTimeout(persist, 250) } })
+addEventListener('pagehide', () => { clearTimeout(timer); persist() })
+
+// ---------------------------------------------------------------- trips
+export function commit(trip: Trip) {
+  const s = get(), before = s.trips[trip.id]
+  set({ trips: { ...s.trips, [trip.id]: trip }, past: before ? [...s.past, before].slice(-60) : [], future: [], activeId: trip.id })
+}
+export function open(id: string) { if (get().trips[id]) set({ activeId: id, past: [], future: [], stopId: null, day: 0, panel: 'overview', offers: null, proposal: null, request: null, exploring: null }) }
+export function add(trip: Trip) { commit(trip); open(trip.id) }
+export function undo() { const s = get(), t = active(), p = s.past.at(-1); if (t && p) set({ trips: { ...s.trips, [t.id]: p }, past: s.past.slice(0, -1), future: [t, ...s.future] }) }
+export function redo() { const s = get(), t = active(), n = s.future[0]; if (t && n) set({ trips: { ...s.trips, [t.id]: n }, past: [...s.past, t], future: s.future.slice(1) }) }
+export function saveVersion(label: string) { const t = active(), s = get(); if (t) set({ versions: { ...s.versions, [t.id]: [{ at: new Date().toISOString(), label, trip: t }, ...(s.versions[t.id] ?? [])].slice(0, 15) } }) }
+export function duplicate(t: Trip, name: string): Trip { const copy = { ...t, id: uid('trip'), name, updatedAt: new Date().toISOString() }; set((s) => ({ trips: { ...s.trips, [copy.id]: copy } })); return copy }
+export function remove(id: string) {
+  const s = get(), gone = s.trips[id], trips = { ...s.trips }, versions = { ...s.versions }
+  delete trips[id]; delete versions[id]
+  if (gone) set({ trips, versions, activeId: s.activeId === id ? (Object.values(trips).find((t) => t.groupId === gone.groupId)?.id ?? Object.keys(trips)[0] ?? null) : s.activeId, past: [], future: [], mode: Object.keys(trips).length ? s.mode : 'explore' })
+}
+
+const readable = (e: unknown) => (e instanceof PlanError || e instanceof LockedError ? e.message : null)
+/** Runs a registered command for the traveller. Every button that changes a trip comes through here. */
+export function run(name: CommandName, args: Record<string, unknown> = {}): unknown {
+  const s = get(), trip = active()
+  try {
+    const r = execute(name, args, { trip, saved: Object.values(s.trips), rates: s.rates, actor: 'user', offers: s.offers?.offers })
+    if (r.trip) commit(r.trip)
+    if (r.ui) perform(r.ui)
+    return r.result
+  } catch (e) {
+    const text = readable(e)
+    if (!text) { console.error(e); say('Something went wrong and nothing was changed.', { bad: true }) } else say(text, { bad: true })
+    return undefined
+  }
+}
+export function patch(change: Partial<Trip>) { const t = active(); if (!t) return; const r = Trip.safeParse({ ...t, ...change, updatedAt: new Date().toISOString() }); if (r.success) commit(r.data); else say('That value is not valid.', { bad: true }) }
+
+// ---------------------------------------------------------------- interface actions (validated, used by the agent and the panels)
+type Performer = (a: UiAction) => void
+let performer: Performer = () => {}
+export const onPerform = (f: Performer) => { performer = f }
+export function perform(action: unknown) {
+  const a = UiAction.safeParse(action)
+  if (!a.success) return
+  if (a.data.type === 'openView') set({ mode: a.data.mode })
+  else if (a.data.type === 'selectMapLayer') { const { layer, visible } = a.data; set((s) => ({ layers: { ...s.layers, [layer]: visible } })) }
+  else if (a.data.type === 'highlightRoute') set({ highlight: a.data.target })
+  performer(a.data)
+}
+
+// ---------------------------------------------------------------- API
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let r: Response
+  try { r = await fetch(`/api/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal }) } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    set({ offline: true }); throw new Error('The local ATLAS service is not running.', { cause: e })
+  }
+  const json = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null
+  if (!r.ok || !json) { if (!json) set({ offline: true }); throw new Error(json?.message ?? (json ? `Request failed (${json.error})` : 'The local ATLAS service is not running.')) }
+  set({ offline: false })
+  return json as T
+}
+export const refreshStatus = () => api<Status>('status').then((status) => set({ status })).catch(() => {})
+export const refreshRates = () => api<Rates>('rates').then((rates) => set({ rates })).catch(() => {})
+
+let searching: AbortController | undefined
+/** One search per route, dates, party and cabin. Filters and sorting never trigger another one. */
+export async function searchOffers(force = false) {
+  const t = active(), q = t && flightSearchFor(t)
+  if (!q) return
+  const key = JSON.stringify(q)
+  if (!force && get().offers?.key === key) return
+  searching?.abort(); searching = new AbortController()
+  set({ offers: { key, loading: true, offers: [], reports: [], at: '' } })
+  try {
+    const r = await api<{ offers: FlightOffer[]; reports: ProviderReport[] }>('flights', q, searching.signal)
+    if (get().offers?.key === key) set({ offers: { key, loading: false, ...r, at: new Date().toISOString() } })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return
+    const offers = demoFlights(q)
+    set({ offers: { key, loading: false, offers, reports: [{ provider: 'ATLAS service', ok: false, offers: 0, ms: 0, error: 'unavailable' }, { provider: 'ATLAS Demo', ok: true, offers: offers.length, ms: 0 }], at: new Date().toISOString() } })
+  }
+}
+
+// ---------------------------------------------------------------- asking in words
+const line = (role: ChatLine['role'], text: string): ChatLine => ({ id: uid('m'), role, text, tools: [] })
+export const exploreFrom = (c: Constraints): ExploreQuery => ({ originId: c.originId, start: c.start, days: c.days, travelers: c.travelers, children: c.children, budget: c.budget, interests: c.interests, region: c.region, maxFlightHours: c.maxFlightHours, maxStops: c.maxStops, sort: 'match' })
+
+export async function ask(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
+  const s = get(), trip = active()
+  if (s.status?.ai.ready && !s.offline) return askAgent(text)
+  // No model: the deterministic reader handles new trips, exploration and simple edits
+  const edits = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' })
+  if (edits) {
+    let next = trip, optimize = false
+    try { for (const e of edits) { if (e.command === 'optimizeItinerary') { optimize = true; continue } next = execute(e.command, e.args, { trip: next, saved: [], rates: s.rates, actor: 'agent' }).trip ?? next } } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }); return }
+    if (next !== trip) set({ proposal: { trip: next, changes: diffTrips(trip, next, s.rates), isNew: false }, mode: s.mode === 'explore' ? 'plan' : s.mode })
+    if (optimize) set({ mode: 'compare' })
+    return
+  }
+  const c = parseRequest(text, new Date(), trip?.originId)
+  if (c.intent === 'explore') set({ mode: 'explore', request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|calido|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
+  else set({ mode: 'explore', request: c, exploring: null })
+}
+export function build(c: Constraints) {
+  try { add(createTrip(c, get().rates)); set({ mode: 'plan', request: null, exploring: null }); saveVersion('First draft') } catch (e) { say(readable(e) ?? (e instanceof RangeError ? 'There are fewer nights than destinations. Add days or remove a city.' : 'This trip could not be built.'), { bad: true }); if (!readable(e) && !(e instanceof RangeError)) console.error(e) }
+}
+
+let talking: AbortController | undefined
+export const stopAgent = () => talking?.abort()
+async function askAgent(text: string) {
+  const s = get(), trip = active(), answer = line('assistant', '')
+  const history = s.chat.filter((m) => m.text).slice(-10).map(({ role, text }) => ({ role, text }))
+  set({ chat: [...s.chat, line('user', text), answer], thinking: true, proposal: null })
+  const update = (f: (l: ChatLine) => ChatLine) => set((x) => ({ chat: x.chat.map((l) => (l.id === answer.id ? f(l) : l)) }))
+  talking = new AbortController()
+  try {
+    const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: talking.signal, body: JSON.stringify({ message: text, history, trip, saved: trip ? Object.values(s.trips).filter((t) => t.groupId === trip.groupId && t.id !== trip.id).slice(0, 5) : [], view: s.mode, language: s.lang }) })
+    if (!r.ok || !r.body) throw new Error('refused')
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
+    for (let rest = ''; ;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const lines = (rest + value).split('\n'); rest = lines.pop()!
+      for (const l of lines) {
+        const e = JSON.parse(l) as AgentEvent
+        if (e.type === 'tool') update((x) => ({ ...x, tools: [...x.tools, { name: e.name, ok: e.ok, error: e.error }] }))
+        else if (e.type === 'text') update((x) => ({ ...x, text: e.text }))
+        else if (e.type === 'error') update((x) => ({ ...x, text: x.text || e.message }))
+        else if (e.type === 'ui') perform(e.action)
+        else { const p = Trip.safeParse(e.trip); if (p.success) set({ proposal: { trip: p.data, changes: e.changes, isNew: e.isNew } }) }
+      }
+    }
+  } catch (e) { update((x) => ({ ...x, text: (e as Error).name === 'AbortError' ? 'Stopped. Your trip was not changed.' : 'The AI agent could not be reached. Your trip was not changed.' })) } finally { set({ thinking: false }) }
+}
+/** The only path from a proposal to the saved trip, and only a person can take it. */
+export function approve() {
+  const s = get(), p = s.proposal
+  if (!p) return
+  if (p.isNew || !s.trips[p.trip.id]) add(p.trip); else { saveVersion('Before proposal'); commit(p.trip) }
+  set({ proposal: null, mode: s.mode === 'explore' ? 'plan' : s.mode, request: null, exploring: null })
+}

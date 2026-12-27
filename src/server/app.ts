@@ -1,0 +1,78 @@
+import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { streamText as streamHttp } from 'hono/streaming'
+import type { LanguageModel } from 'ai'
+import { z } from 'zod'
+import { FlightSearch } from '../domain/providers.ts'
+import { flightSearchFor } from '../domain/trip.ts'
+import { FlightOffer, Trip } from '../domain/types.ts'
+import { bundledRates } from '../domain/world.ts'
+import { runAgent } from './agent.ts'
+import { aiStatus, model } from './model.ts'
+import { cacheStats, ProviderError, recent } from './net.ts'
+import { forecast, isochrone, IsochroneQuery, matrix, MatrixQuery, rates, route, RouteQuery } from './open.ts'
+import { flightProviders, registry, searchFlights } from './registry.ts'
+
+const AgentBody = z.object({ message: z.string().min(1).max(2000), history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(20), trip: Trip.nullable(), saved: z.array(Trip).max(12), view: z.string().max(20), language: z.enum(['en', 'es']) })
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+
+export function createApp(options: { model?: () => LanguageModel | null } = {}) {
+  const app = new Hono()
+  const getModel = options.model ?? (() => model())
+  const hits: number[] = []
+
+  app.use('/api/*', async (c, next) => {
+    // Local-only API: refuse other hosts (DNS rebinding) and other origins (a website calling into localhost)
+    const host = c.req.header('host') ?? '', origin = c.req.header('origin')
+    if (!LOCAL.test(host) || (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))) return c.json({ error: 'forbidden' }, 403)
+    if (c.req.method === 'POST') {
+      if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: 'json-only' }, 415)
+      const now = Date.now()
+      while (hits.length && hits[0] < now - 60_000) hits.shift()
+      if (hits.length >= 120) return c.json({ error: 'rate-limit' }, 429)
+      hits.push(now)
+    }
+    await next()
+    c.header('cache-control', 'no-store'); c.header('x-content-type-options', 'nosniff')
+  })
+  app.use('/api/*', bodyLimit({ maxSize: 4_000_000, onError: (c) => c.json({ error: 'too-large' }, 413) }))
+
+  const body = async <S extends z.ZodType>(c: Context, schema: S): Promise<z.infer<S>> => schema.parse(await c.req.json())
+  app.onError((e, c) => {
+    if (e instanceof ProviderError) return c.json({ error: e.kind, provider: e.provider, message: e.message }, 502)
+    if (e instanceof z.ZodError || e instanceof SyntaxError) return c.json({ error: 'invalid', message: e instanceof z.ZodError ? z.prettifyError(e).slice(0, 400) : 'Malformed JSON' }, 400)
+    console.error(e)
+    return c.json({ error: 'unexpected' }, 500)
+  })
+
+  app.get('/api/status', (c) => c.json({ version: '0.1.0', ai: aiStatus(), providers: registry(), requests: recent(), cache: cacheStats() }))
+  app.get('/api/rates', async (c) => c.json(await rates()))
+  app.get('/api/weather', async (c) => { const q = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(c.req.query()); return c.json(await forecast(q.lat, q.lon)) })
+  app.post('/api/flights', async (c) => c.json(await searchFlights(await body(c, FlightSearch), undefined, c.req.raw.signal)))
+  app.post('/api/flights/refresh', async (c) => {
+    const { offer, search } = await body(c, z.object({ offer: FlightOffer, search: FlightSearch }))
+    const p = flightProviders().find((x) => offer.source.provider.startsWith(x.name))
+    return c.json({ offer: p ? await p.refreshOffer(offer, search, c.req.raw.signal) : null })
+  })
+  app.post('/api/route', async (c) => c.json(await route(await body(c, RouteQuery))))
+  app.post('/api/matrix', async (c) => c.json(await matrix(await body(c, MatrixQuery))))
+  app.post('/api/isochrone', async (c) => c.json(await isochrone(await body(c, IsochroneQuery))))
+  app.post('/api/agent', async (c) => {
+    const m = getModel()
+    if (!m) return c.json({ error: 'not-configured' }, 503)
+    const input = await body(c, AgentBody)
+    const fx = await rates().catch(() => bundledRates)
+    c.header('content-type', 'application/x-ndjson')
+    return streamHttp(c, async (out) => {
+      const abort = new AbortController()
+      out.onAbort(() => abort.abort())
+      const emit = (e: unknown) => void out.write(JSON.stringify(e) + '\n')
+      try { await runAgent(m, { ...input, rates: fx }, emit, async (t) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers, abort.signal) } catch (e) {
+        console.error('agent failed:', (e as Error).message)
+        emit({ type: 'error', message: 'The AI model did not answer. Your trip was not changed.' })
+      }
+    })
+  })
+  app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404))
+  return app
+}
