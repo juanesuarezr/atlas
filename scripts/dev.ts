@@ -7,7 +7,7 @@ const api = await free(Number(process.env.API_PORT ?? 8000)), web = await free(N
 const env = { ...process.env, API_PORT: String(api) }
 const children = [
   spawn(process.execPath, ['--env-file-if-exists=.env', ...(preview ? [] : ['--watch']), 'src/server/main.ts'], { stdio: 'inherit', env }),
-  spawn(process.execPath, ['node_modules/vite/bin/vite.js', ...(preview ? ['preview'] : []), '--port', String(web), '--strictPort'], { stdio: 'inherit', env }),
+  spawn(process.execPath, ['node_modules/vite/bin/vite.js', ...(preview ? ['preview', '--bypass-lock'] : []), '--port', String(web), '--strictPort'], { stdio: 'inherit', env }),
 ]
 const stop = () => { for (const c of children) c.kill(); process.exit() }
 for (const c of children) c.on('exit', stop)

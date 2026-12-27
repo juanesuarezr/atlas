@@ -1,0 +1,24 @@
+import { test as base, expect, type Page } from '@playwright/test'
+
+export const JAPAN = 'I want to travel from Bogotá to Japan for 15 days with a budget of $3,500. I want to visit Tokyo, Kyoto and Osaka, eat incredible food and experience Japanese culture.'
+
+/** Every test fails on an uncaught error or an unexpected console error. Failed downloads are the network's business, not ours. */
+export const test = base.extend<{ watch: void }>({
+  watch: [async ({ page }, use) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_|AJAXError/.test(m.text())) errors.push(m.text()) })
+    await use()
+    expect(errors, 'console errors').toEqual([])
+  }, { auto: true }],
+})
+export { expect }
+
+export const ask = async (page: Page, text: string) => { await page.locator('#ask').fill(text); await page.locator('#ask').press('Enter') }
+export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+export const mode = (page: Page, name: string) => page.getByRole('navigation', { name: 'Modes' }).getByRole('button', { name }).click()
+export const tab = (page: Page, name: string) => page.getByRole('group', { name: 'Trip sections' }).getByRole('button', { name }).click()
+export const total = async (page: Page) => Number((await page.locator('.total strong').innerText()).replace(/[^\d]/g, ''))
+/** The trip as saved in the browser, after the short saving delay. */
+export const saved = async (page: Page) => { await page.waitForTimeout(400); return page.evaluate(() => { const s = JSON.parse(localStorage.getItem('atlas.v1')!); return s.trips.find((t: { id: string }) => t.id === s.activeId) }) }
+export const japan = async (page: Page) => { await page.goto('/'); await ask(page, JAPAN); await button(page, 'Build this trip').click(); await expect(page.locator('.stops .stop')).toHaveCount(3) }

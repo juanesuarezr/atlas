@@ -70,6 +70,8 @@ export class World {
     this.map.getCanvas().addEventListener('keydown', () => { this.lastTouch = Date.now(); this.halt() })
     this.ready = new Promise((done) => this.map.once('load', () => {
       this.map.addLayer(this.arcs, 'airports')
+      // Small screens start with the credits folded behind their (i) button
+      if (container.clientWidth < 860) { const c = container.querySelector('.maplibregl-ctrl-attrib'); c?.classList.remove('maplibregl-compact-show'); c?.removeAttribute('open') }
       this.source('night').setData(nightPolygons(new Date())); this.source('graticule').setData(graticule())
       done()
     }))

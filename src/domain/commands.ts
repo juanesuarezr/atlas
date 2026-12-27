@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { budget } from './budget.ts'
 
-import { convert } from './money.ts'
+import { convert, digits } from './money.ts'
 import { addDays, clock, span } from './time.ts'
 import { explain, metrics, optimizeDay, optimizeTrip, planStop, scoreStays, appeal, type Alternative } from './optimize.ts'
 import { createTrip, explore, parseRequest, REGIONS } from './planner.ts'
@@ -39,7 +39,7 @@ const need = (ctx: Ctx): Trip => { if (!ctx.trip) throw new PlanError('There is 
 const stopOf = (t: Trip, id: string) => { const s = t.stops.find((x) => x.id === id); if (!s) throw new PlanError('Stop not found'); return s }
 const guard = (ctx: Ctx, i?: Item) => { if (ctx.actor === 'agent' && i && (i.locked || i.status === 'confirmed')) throw new LockedError(`${i.title} is ${i.locked ? 'locked' : 'a confirmed booking'} and only the traveller can change it`) }
 const itemOf = (ctx: Ctx, id: string) => { const i = need(ctx).items.find((x) => x.id === id); if (!i) throw new PlanError('Activity not found'); guard(ctx, i); return i }
-const cash = (m: Money) => `${(m.amount / 100).toFixed(0)} ${m.currency}`
+export const cash = (m: Money) => `${(m.amount / 10 ** digits(m.currency)).toFixed(0)} ${m.currency}`
 const text = (m: Msg) => m[0].replace(/\{(\w+)\}/g, (_, k) => String(m[1]?.[k] ?? ''))
 
 export const flightSummary = (o: FlightOffer) => ({ id: o.id, price: o.price, dataType: o.source.dataType, provider: o.source.provider, hours: +(totalMinutes(o) / 60).toFixed(1), connections: connections(o), selfTransfer: o.selfTransfer, bags: o.bags, route: o.slices.map((s) => [s.segments[0].from, ...s.segments.map((g) => g.to)].join('-')) })
@@ -67,6 +67,7 @@ export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
   for (const i of a.items) if (!b.items.some((x) => x.id === i.id)) out.push(['Removes {item}', { item: i.title }])
   if (a.travelers.length !== b.travelers.length) out.push(['{a} travellers becomes {b}', { a: a.travelers.length, b: b.travelers.length }])
   if (a.start !== b.start || a.days !== b.days) out.push(['Dates: {start}, {n} days', { start: b.start, n: b.days }])
+  if (a.budget.currency === b.budget.currency && a.budget.amount !== b.budget.amount) out.push(['Budget goes from {money} to {money2}', { money: `${a.budget.amount}`, money2: `${b.budget.amount}` }])
   const ta = budget(a, rates).total, tb = budget(b, rates).total
   if (ta.currency === tb.currency && ta.amount !== tb.amount) out.push(['Estimated total goes from {money} to {money2}', { money: `${ta.amount}`, money2: `${tb.amount}` }])
   return out
