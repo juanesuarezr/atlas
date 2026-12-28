@@ -13,7 +13,7 @@ import { date, msg, num, t, type Lang } from '../i18n.ts'
 import { add, duplicate, open, refreshStatus, remove, say, set, speak, useAtlas, useTrip } from '../store.ts'
 import { Button, cls, CurrencyOptions, Dialog, download, priceNote, Tabs, Text, useMoney } from '../ui.tsx'
 
-const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Demonstration provider', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
+const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Estimates', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
 export function Settings() {
   const { status, offline, lang, quality, offers, currency } = useAtlas(), fps = useRef<HTMLElement>(null)
   useEffect(() => { void refreshStatus() }, [])
@@ -28,7 +28,7 @@ export function Settings() {
     {!status?.public && <>
       <div className="row spread"><span>{status?.ai.ready ? t('You are talking to {x}.', { x: t(status.ai.label!) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{status?.ai.ready ? t('Change') : t('Connect an AI')}</Button></div>
       <h3>{t('Connections')}</h3>
-      {offline && <p className="bad">{t('The local service is not running. Planning still works with demonstration data.')}</p>}
+      {offline && <p className="bad">{t('The local service is not running. Planning still works with estimates.')}</p>}
       <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>
       <ul className="providers">{status?.providers.map((p) => <li key={p.id}><details><summary><strong>{p.name}</strong><span>{t(p.kind)}</span><em className={p.status}>{t(p.status === 'not-configured' && p.auth === 'None' ? 'Ready, not used yet' : STATUS[p.status])}</em></summary><p>{p.detail}{p.lastError && ` (${p.lastError})`}</p><dl>{([['Coverage', p.coverage], ['Access', p.auth], ['Limits', p.limits], ['Freshness', p.freshness], ['Attribution', p.attribution], ['Caching', p.caching], ...(p.env ? [['Variables', p.env]] : [])] as [string, string][]).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl>{p.docs.startsWith('http') && <a href={p.docs} target="_blank" rel="noopener noreferrer">{t('Documentation')}</a>}</details></li>)}</ul>
       <h3>{t('Diagnostics')}</h3>
@@ -54,7 +54,7 @@ export function Trips({ onClose }: { onClose: () => void }) {
 }
 
 const LAYER_INFO: Record<LayerId, [name: string, source: string, coverage: string, from: number]> = {
-  airports: ['Airports', 'blue', 'OurAirports. Only airports used by ATLAS', 2], attractions: ['Attractions', 'places', 'Wikidata, in the cities of your trip', 9], stays: ['Stays', 'stays', 'Demonstration places to stay', 9], restaurants: ['Restaurants', 'food', 'OpenStreetMap, sample per city', 9],
+  airports: ['Airports', 'blue', 'OurAirports. Only airports used by ATLAS', 2], attractions: ['Attractions', 'places', 'Wikidata, in the cities of your trip', 9], stays: ['Stays', 'stays', 'The place you chose, or real hotels when connected', 9], restaurants: ['Restaurants', 'food', 'OpenStreetMap, sample per city', 9],
   terrain: ['Terrain', 'dem', 'Worldwide elevation, about 30 m', 7], buildings: ['3D buildings', 'osm', 'OpenStreetMap, varies by city', 13], transit: ['Rail lines', 'osm', 'OpenStreetMap tracks, no timetables', 6], night: ['Day and night', 'night', 'Calculated for this moment', 0], graticule: ['Coordinates', 'graticule', 'Every 15 degrees', 0], alternatives: ['Other flight options', 'blue', 'Schematic great circles', 0],
   rain: ['Rain now', 'rain', 'NASA satellite estimate, some hours old', 0], ferries: ['Ferry routes', 'osm', 'OpenStreetMap routes, no timetables', 5], cycling: ['Cycleways', 'osm', 'OpenStreetMap, varies by city', 11],
 }

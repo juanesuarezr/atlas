@@ -1,7 +1,7 @@
 import { budget } from './budget.ts'
 import { distanceKm } from './geo.ts'
 import { digits } from './money.ts'
-import { assemble, demoSlice, partyCents, totalMinutes, connections, type SliceOption } from './providers.ts'
+import { assemble, demoSlice, partyCents, totalMinutes, connections, type SliceOption, invented } from './providers.ts'
 import { addDays, weekday } from './time.ts'
 import { airportOf, approxHop, conflicts, dayItems, fitNights, flightSearchFor, freeSlot, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
 import type { City, Interest, Item, Leg, Msg, Place, Rates, Restaurant, StayOffer, Trip } from './types.ts'
@@ -27,7 +27,7 @@ export function pareto<T extends Vec>(list: T[]): T[] {
 }
 
 type Label = Vec & { order: number[]; legs: Leg[]; out?: SliceOption; back?: SliceOption }
-const sliceStrain = (o: SliceOption) => o.stops * 2 + (o.kind === 'self' ? 3 : 0) + (o.overnight ? 3 : 0)
+const sliceStrain = (o: SliceOption) => o.stops * 2 + (o.overnight ? 3 : 0)
 const legStrain = (l: Leg) => ({ train: 1, ferry: 1.5, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
 
 /**
@@ -84,7 +84,7 @@ export function routeFrontier(trip: Trip): { labels: Label[]; explored: number }
 function stayFrontier(trip: Trip): (Vec & { stays: (StayOffer | null)[] })[] {
   let acc: (Vec & { stays: (StayOffer | null)[] })[] = [{ cost: 0, minutes: 0, strain: 0, stays: [] }]
   for (const s of trip.stops) {
-    const choices = s.locked ? [s.stay] : ([1, 2, 3] as const).map((tier) => pickStay(trip, s.cityId, tier))
+    const choices = s.locked || (s.stay && !invented(s.stay)) ? [s.stay] : ([1, 2, 3] as const).map((tier) => pickStay(trip, s.cityId, tier))
     acc = pareto(acc.flatMap((a) => choices.map((c) => ({ cost: a.cost + (c ? Math.ceil(trip.travelers.length / c.capacity) * s.nights * (c.nightly.amount + (c.mandatoryFees?.amount ?? 0)) : 0), minutes: 0, strain: a.strain + (c ? (5 - c.comfort) * s.nights * 0.5 : 0), stays: [...a.stays, c] }))))
   }
   return acc
@@ -117,7 +117,7 @@ export function settle(trip: Trip): Trip {
 export function optimizeTrip(trip: Trip, rates: Rates, custom?: Weights): OptimizeReport {
   const t0 = performance.now()
   const assumptions: Msg[] = [
-    ['Exact search over demonstration flights, estimated ground legs and three stay levels per city. It is not a search of the whole market.'],
+    ['Exact search over estimated flights, estimated ground legs and three stay levels per city. Good for comparing routes and pace, not for choosing what to buy.'],
     ['Connections between cities are priced for the departure date of the trip.'],
   ]
   if (!trip.stops.length) return { status: 'infeasible', ms: 0, explored: 0, frontier: [], alternatives: [], assumptions, relax: [], reason: ['Add at least one destination first'] }
@@ -279,7 +279,7 @@ export function planStop(trip: Trip, stopId: string, perDay = 3): Trip {
 }
 
 // ---------------------------------------------------------------- where should I stay
-export type StayScore = { stay: StayOffer; stayCents: number; mobilityCents: number; adjustedCents: number; minutesPerDay: number; walkShare: number; airportKm: number; foodNearby: number; unknownFees: boolean }
+export type StayScore = { stay: StayOffer; stayCents: number; mobilityCents: number; adjustedCents: number; minutesPerDay: number; walkShare: number; airportKm: number; foodNearby: number }
 /** Whole-stay cost including the local transport the actual itinerary would need from each property. */
 export function scoreStays(trip: Trip, stopId: string, offers: StayOffer[]): StayScore[] {
   const stop = trip.stops.find((s) => s.id === stopId)!, c = city(stop.cityId), party = trip.travelers.length, air = gateway(c)
@@ -290,7 +290,7 @@ export function scoreStays(trip: Trip, stopId: string, offers: StayOffer[]): Sta
     const cost = Math.ceil(party / stay.capacity) * stop.nights * (stay.nightly.amount + (stay.mandatoryFees?.amount ?? 0))
     return {
       stay, stayCents: cost, mobilityCents: mobility, adjustedCents: cost + mobility, minutesPerDay: Math.round(h.reduce((s, x) => s + x.minutes, 0) / activeDays), walkShare: h.length ? h.filter((x) => x.mode === 'walk').length / h.length : 0,
-      airportKm: Math.round(distanceKm(stay, airports[air.code]) * 1.3), foodNearby: eats.filter((r) => distanceKm(r, stay) < 0.6).length, unknownFees: !stay.mandatoryFees,
+      airportKm: Math.round(distanceKm(stay, airports[air.code]) * 1.3), foodNearby: eats.filter((r) => distanceKm(r, stay) < 0.6).length,
     }
   }).sort((a, b) => a.adjustedCents - b.adjustedCents)
 }

@@ -22,7 +22,7 @@ const MODE_ICON = { explore: Compass, plan: MapIcon, compare: Scale, budget: Wal
 
 export function App() {
   const s = useAtlas(), trip = useTrip()
-  const [layersOpen, setLayers] = useState(false), [tripsOpen, setTrips] = useState(false), panel = useRef<HTMLElement>(null)
+  const [layersOpen, setLayers] = useState(false), panel = useRef<HTMLElement>(null)
   const welcome = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
   useEffect(() => { void refreshStatus(); void refreshRates(); void receive(); const f = () => void receive(); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   // Without an open trip, the sections lead back to the last one saved in this browser
@@ -37,7 +37,7 @@ export function App() {
   const drafting = s.mode === 'explore' && !s.visiting && s.request?.intent === 'trip', hero = s.mode === 'plan' && s.panel === 'overview'
   const mappable = s.mode === 'travel' || (s.mode === 'explore' && !drafting) || (s.mode === 'plan' && ['stay', 'day', 'road'].includes(s.panel)), askable = !!trip && s.mode !== 'explore' && s.mode !== 'travel'
   const page = s.panel === 'overview' ? null : s.stopId
-  useEffect(() => { panel.current?.scrollTo(0, 0); set({ front: 'panel' }) }, [s.mode, s.panel, page, s.activeId, s.visiting])
+  useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, page, s.activeId, s.visiting])
   useEffect(() => { if (s.notice) { const id = setTimeout(() => set({ notice: null }), 7000); return () => clearTimeout(id) } }, [s.notice])
   useEffect(() => {
     const f = (e: KeyboardEvent) => { if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return; e.preventDefault(); if (e.shiftKey) redo(); else undo() }
@@ -57,10 +57,10 @@ export function App() {
       <nav aria-label={t('Modes')}>{MODES.map((m) => { const I = MODE_ICON[m]; return <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} className={cls(m !== 'explore' && !trip && !last && 'off')} onClick={() => go(m)}><I size={20} aria-hidden />{t(MODE[m])}</button> })}</nav>
       <div className="right">
         <label className="money"><span className="sr">{t('Currency')}</span><select value={s.currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions short /></select></label>
-        <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Prices are synthetic unless marked Live')}>{priceNote(s.mode === 'explore' ? null : trip)}</button>
+        <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Estimates by ATLAS until you choose a real price')}>{priceNote(s.mode === 'explore' ? null : trip)}</button>
         <Icon label={t('Undo')} disabled={!s.past.length} onClick={undo}><Undo2 size={17} /></Icon><Icon label={t('Redo')} disabled={!s.future.length} onClick={redo}><Redo2 size={17} /></Icon>
         {askable && <Icon className="ask-here" label={t('Ask for a change')} onClick={askHere}><MessageSquare size={17} /></Icon>}
-        <Icon label={t('Your trips')} onClick={() => setTrips(true)}><FolderOpen size={17} /></Icon><Icon label={t('Settings and connections')} onClick={() => set({ settings: true })}><Gear size={17} /></Icon>
+        <Icon label={t('Your trips')} onClick={() => set({ listing: true })}><FolderOpen size={17} /></Icon><Icon label={t('Settings and connections')} onClick={() => set({ settings: true })}><Gear size={17} /></Icon>
         {trip && trip.stops.length > 0 && <button type="button" className="btn primary preview-btn" onClick={() => set({ preview: true })}><Play size={14} aria-hidden /> {t('Preview my trip')}</button>}
       </div>
     </header>
@@ -87,7 +87,7 @@ export function App() {
     {!s.preview && <footer className="dock">{(s.mode !== 'travel' || !trip) && <Ask welcome={welcome} />}{trip && !welcome && s.mode !== 'explore' && <Ribbon trip={trip} />}</footer>}
     {s.preview && trip && <Preview trip={trip} />}
     {trip && <Printable trip={trip} />}
-    {s.settings && <Settings />}{s.connecting && <Connect />}{tripsOpen && <Trips onClose={() => setTrips(false)} />}
+    {s.settings && <Settings />}{s.connecting && <Connect />}{s.listing && <Trips onClose={() => set({ listing: false })} />}
     {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}{s.notice?.undo && <button type="button" onClick={() => { undo(); set({ notice: null }) }}>{t('Undo')}</button>}{s.notice?.connect && <button type="button" onClick={() => set({ connecting: true, notice: null })}>{t('Connect an AI')}</button>}</div>}
   </div>
 }

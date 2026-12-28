@@ -1,8 +1,9 @@
 import { budget } from './budget.ts'
 import { distanceKm } from './geo.ts'
 import { convert, format, major, usd } from './money.ts'
+import { KNOWN } from './vocabulary.ts'
 import { demoSlice, partyCents } from './providers.ts'
-import { addDays } from './time.ts'
+import { addDays, diffDays } from './time.ts'
 import { defaultLeg, fitNights, freeSlot, itemFromChoice, pickStay, quoteFlights, uid } from './trip.ts'
 import { planStop } from './optimize.ts'
 import { SCHEMA_VERSION, type Choice, type City, type FlightOffer, type Interest, type Mode, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
@@ -11,7 +12,8 @@ import { bundledRates, cities, city, gateway } from './world.ts'
 export type Constraints = {
   intent: 'trip' | 'explore'; originId: string; cityIds: string[]; region?: string; start: string; days: number; travelers: number; children: number
   budget: Money | null; strict: boolean; interests: Interest[]; road: boolean; maxFlightHours?: number; maxStops?: number; stepFree: boolean
-  assumptions: Msg[]; questions: Msg[]; unsupported: Msg[]; picks?: Choice[]
+  /** Cities the traveller does not want, and the words of the request that nothing here could read. */
+  excluded: string[]; unread: string[]; assumptions: Msg[]; questions: Msg[]; unsupported: Msg[]; picks?: Choice[]
 }
 
 export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
@@ -35,15 +37,70 @@ export const REGIONS: Record<string, { words: string[]; cc: string[] }> = {
   Oceania: { words: ['oceania'], cc: ['AU', 'NZ'] },
 }
 const ALIAS: Record<string, string[]> = { 'new-york': ['nyc', 'nueva york'], 'mexico-city': ['cdmx', 'ciudad de mexico'], bali: ['bali', 'ubud'], london: ['londres'], rome: ['roma'], florence: ['florencia'], venice: ['venecia'], milan: ['milano'], paris: [], tokyo: ['tokio'], kyoto: ['kioto'], lisbon: ['lisboa'], seville: ['sevilla'], prague: ['praga'], vienna: ['viena'], berlin: [], munich: ['munchen'], athens: ['atenas'], istanbul: ['estambul'], marrakech: ['marrakesh'], cairo: ['el cairo'], 'cape-town': ['ciudad del cabo'], seoul: ['seul'], havana: ['la habana'], singapore: ['singapur'], 'san-francisco': ['sf'], geneva: ['ginebra'], zurich: ['zurich'], amsterdam: [], 'san-jose-cr': ['san jose'], rio: ['rio'], 'ho-chi-minh': ['saigon', 'ho chi minh'], 'new-orleans': ['nueva orleans'], 'panama-city': ['ciudad de panama'], edinburgh: ['edimburgo'], brussels: ['bruselas'], bruges: ['brujas'], copenhagen: ['copenhague'], stockholm: ['estocolmo'], krakow: ['cracovia'], mallorca: ['mallorca', 'palma'], nice: ['niza'], naples: ['napoles'], salzburg: ['salzburgo'], delhi: ['nueva delhi', 'new delhi'], mumbai: ['bombay'], kathmandu: ['katmandu'], beijing: ['pekin'], 'da-nang': ['da nang', 'hoi an'], iguazu: ['iguazu', 'iguazu falls', 'cataratas'], 'san-andres': ['isla de san andres'], pereira: ['eje cafetero', 'salento'], antigua: ['antigua'], sydney: ['sidney'] }
-// Also ordinary English words, so they count as cities only when written with a capital
-const COMMON_WORDS = new Set(['nice', 'split'])
+// Also ordinary words in English or Spanish, so they count as cities only when written with a capital
+const COMMON_WORDS = new Set(['nice', 'split', 'como', 'antigua'])
+/** Famous places outside the cities ATLAS plans, and the city they are visited from. */
+const NEARBY: Record<string, string> = { 'machu picchu': 'cusco', 'machu pichu': 'cusco', petra: 'amman', angkor: 'siem-reap', 'taj mahal': 'delhi', giza: 'cairo' }
 const WORDS: Record<Interest, RegExp> = {
   beach: /beach|playa|coast|sea\b/, mountain: /mountain|montan|alps|alpes|ski/, urban: /\bcity break|urban|skyline/, nature: /nature|naturaleza|hik|national park|wildlife/, food: /food|eat|gastronom|cuisine|comida|comer|restaurant/, nightlife: /nightlife|party|clubs|fiesta/, culture: /cultur|museum|art\b|arte|temple/, history: /histor|ancient|ruins/, shopping: /shop|compras/, adventure: /adventur|aventura|trek|surf|diving|backpack|mochil/, family: /family|kids|children|familia|ninos|hijos/, romantic: /romantic|honeymoon|anniversary|luna de miel/, remote: /remote work|digital nomad|work from|coworking|trabaj\w* remoto/,
 }
-const MONTHS = [['january', 'enero'], ['february', 'febrero'], ['march', 'marzo'], ['april', 'abril'], ['may', 'mayo'], ['june', 'junio'], ['july', 'julio'], ['august', 'agosto'], ['september', 'septiembre'], ['october', 'octubre'], ['november', 'noviembre'], ['december', 'diciembre']]
+const MONTHS = [['january', 'enero'], ['february', 'febrero'], ['march', 'marzo'], ['april', 'abril'], ['may', 'mayo'], ['june', 'junio'], ['july', 'julio'], ['august', 'agosto'], ['september', 'septiembre', 'setiembre'], ['october', 'octubre'], ['november', 'noviembre'], ['december', 'diciembre']]
 const NUM: Record<string, number> = { a: 1, an: 1, one: 1, un: 1, una: 1, two: 2, dos: 2, three: 3, tres: 3, four: 4, cuatro: 4, five: 5, cinco: 5, six: 6, seis: 6, seven: 7, siete: 7, eight: 8, ocho: 8, ten: 10, diez: 10, twelve: 12 }
 const N = `(\\d{1,3}|${Object.keys(NUM).join('|')})`
 const num = (s: string) => NUM[s] ?? +s
+const NAMES = () => cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), c.id.replace(/-cr$/, '').replaceAll('-', ' '), ...(ALIAS[c.id] ?? []), ...Object.keys(NEARBY).filter((w) => NEARBY[w] === c.id)].map((w) => ({ id: c.id, w })))
+const isWord = (w: string, text: string) => COMMON_WORDS.has(w) && !new RegExp(`(?<=\\S )\\b${w[0].toUpperCase()}${w.slice(1)}\\b`).test(text)
+/** Every city named in a text already in plain form, in order. `text` is the original, for the capitals. */
+export function findCities(s: string, text: string) {
+  const names = NAMES()
+  return [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = isWord(w, text) ? -1 : s.search(new RegExp(`\\b${w}\\b`)); return at < 0 ? [] : [{ id: names.find((n) => n.w === w)!.id, w, at, end: at + w.length }] }).sort((a, b) => a.at - b.at)
+}
+const NOT = '(?<!\\b(?:why|por que) )\\b(?:not|no|dont|don.t|without|except|excluding|skip|skipping|avoid|avoiding|remove|drop|instead of|rather than|replace|swap|sin|ni|excepto|menos|salvo|evita|evitar|evitando|quita|quitar|saca|elimina|cambia|reemplaza|en vez de|en lugar de)\\b'
+const FILL = '(?:\\s+(?:want|like|go|going|to|visit|visiting|include|including|in|the|any|much|many|too|quiero|quiera|ir|pasar|pasando|visitar|incluir|incluyas|por|a|en|el|la|los|las|tantos?|tantas?|muchos?|muchas?|nada|de))*\\s+'
+const MON = [...new Set(MONTHS.flat().flatMap((x) => [x, x.slice(0, 3)])), 'sept'].join('|'), DAY = '(\\d{1,2})(?:st|nd|rd|th|º)?', YEAR = '(?:,?\\s+(?:of\\s+|del?\\s+)?(20\\d\\d))?'
+const monthOf = (w: string) => MONTHS.findIndex((l) => l.some((x) => x.startsWith(w.slice(0, 3))))
+const isoDay = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m, d)); return t.getUTCMonth() === m ? t.toISOString().slice(0, 10) : null }
+
+/** Reads "3 to 12 February", "del 28 de enero al 5 de febrero", "Feb 3-12", one date, or only a month. `bad` is a date that makes no sense. */
+function readDates(s: string, hit: (re: RegExp) => RegExpMatchArray | null, now: Date): { start: string; end?: string; monthOnly?: boolean } | { bad: string } | null {
+  const today = now.toISOString().slice(0, 10), floor = Date.parse(today)
+  const iso = hit(/\b(\d{4}-\d{2}-\d{2})\b(?:\D{1,12}?(\d{4}-\d{2}-\d{2})\b)?/)
+  if (iso) { const [, a, b] = iso; return [a, b ?? a].some((x) => isoDay(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8)) !== x) || a < today || (b && b < a) ? { bad: iso[0] } : { start: a, end: b } }
+  const to = `\\s*(?:[-\\u2013\\u2014]|\\b(?:to|until|till|through|thru|al?|hasta${/\b(between|entre)\b/.test(s) ? '|and|y' : ''})\\b)\\s*(?:(?:the|el|al)\\s+)?`
+  const a = hit(new RegExp(`\\b${DAY}(?:\\s+(?:of\\s+|de\\s+)?(${MON})\\b)?${YEAR}${to}${DAY}\\s+(?:of\\s+|de\\s+)?(${MON})\\b${YEAR}`)), b = a ? null : hit(new RegExp(`\\b(${MON})\\s+(?:the\\s+)?${DAY}${to}(?:(${MON})\\s+)?${DAY}\\b${YEAR}`))
+  if (a || b) {
+    const [d1, m1, d2, m2, y, y1] = a ? [a[1], a[2] ?? a[5], a[4], a[5], a[6], a[3]] : [b![2], b![1], b![4], b![3] ?? b![1], b![5]], from = monthOf(m1), until = monthOf(m2), wraps = until < from
+    let year = y1 ? +y1 : y ? +y - (wraps ? 1 : 0) : now.getUTCFullYear()
+    if (!y && !y1 && Date.UTC(year, from, +d1) < floor) year++
+    const start = isoDay(year, from, +d1), end = isoDay(year + (wraps ? 1 : 0), until, +d2)
+    return !start || !end || end < start || start < today ? { bad: (a ?? b)![0] } : { start, end }
+  }
+  const one = hit(new RegExp(`\\b${DAY}\\s+(?:of\\s+|de\\s+)?(${MON})\\b${YEAR}`)), other = one ? null : hit(new RegExp(`\\b(${MON})\\s+(?:the\\s+)?${DAY}\\b${YEAR}`))
+  // "may" is also a verb and "mar" the sea, so a month alone only counts after one of these words
+  const alone = one || other ? null : hit(new RegExp(`\\b(in|en|para|during|for|early|late|mid|next|of|de|desde|from)\\s+(${MON.split('|').filter((x) => x !== 'mar').join('|')})\\b${YEAR}`))
+  const m = one ?? other ?? alone
+  if (!m) return null
+  const [d, w, y] = one ? [+one[1], one[2], one[3]] : other ? [+other[2], other[1], other[3]] : [/\b(late|finales|fines)\b/.test(s) ? 24 : /\b(mid|mediados)\b/.test(s) ? 14 : /\b(early|principios|comienzos)\b/.test(s) ? 3 : 10, alone![2], alone![3]], month = monthOf(w)
+  const start = isoDay(y ? +y : now.getUTCFullYear() + (Date.UTC(now.getUTCFullYear(), month, d) < floor ? 1 : 0), month, d)
+  return !start || start < today ? { bad: m[0].trim() } : { start, monthOnly: !!alone }
+}
+
+/** What is left of the request once everything that was read, and every word that says nothing by itself, is taken out. */
+function leftovers(s: string, source: string, used: [number, number][], known: RegExp[]): string[] {
+  let left = s
+  for (const [a, b] of used) left = left.slice(0, a) + ' '.repeat(b - a) + left.slice(b)
+  for (const re of known) left = left.replace(re, (m) => ' '.repeat(m.length))
+  const out: [number, number][] = []
+  for (const m of left.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (KNOWN.has(m[0]) || (m[0].length < 3 && !/\d/.test(m[0]))) continue
+    const last = out.at(-1), end = m.index + m[0].length
+    if (last && /^[\s'-]+(?:(?:de|del|la|el|of|the)\s+)*$/.test(s.slice(last[1], m.index))) last[1] = end; else out.push([m.index, end])
+  }
+  // The plain form starts with one added space
+  return [...new Set(out.map(([a, b]) => source.slice(a - 1, b - 1)))].slice(0, 6)
+}
+
+const EVENT = /formula (1|one)|\bf1\b|concert\w*|festival\w*|world cup|marathon|partido/
 
 /** Shortest loop from home through every city and back, by distance. Exact up to 7 cities, nearest neighbour beyond. */
 export function orderRoute(ids: string[], originId: string): string[] {
@@ -61,38 +118,43 @@ export function orderRoute(ids: string[], originId: string): string[] {
 
 /** Deterministic reading of a trip request in English or Spanish. It never guesses silently: every default is returned as an assumption. */
 export function parseRequest(text: string, now = new Date(), home = 'bogota', currency = 'USD'): Constraints {
-  const s = ` ${plain(text)} `
-  const assumptions: Msg[] = [], questions: Msg[] = [], unsupported: Msg[] = []
-  const names = cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), c.id.replace(/-cr$/, '').replaceAll('-', ' '), ...(ALIAS[c.id] ?? [])].map((w) => ({ id: c.id, w })))
-  const mentions = [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = s.search(new RegExp(`\\b${w}\\b`)); return at < 0 || (COMMON_WORDS.has(w) && !new RegExp(`(?<=\\S )\\b${w[0].toUpperCase()}${w.slice(1)}\\b`).test(text)) ? [] : [{ id: names.find((n) => n.w === w)!.id, at, end: at + w.length }] }).sort((a, b) => a.at - b.at)
-  const places = [...names.map((n) => n.w), ...Object.values(COUNTRY).flatMap(([w]) => w)].join('|')
+  const source = text.normalize('NFC').replace(/\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi, (d) => ' '.repeat(d.length))
+  const assumptions: Msg[] = [], questions: Msg[] = [], unsupported: Msg[] = [], unread: string[] = [], used: [number, number][] = [], excluded = new Set<string>(), left: string[] = []
+  const lands = Object.values(COUNTRY).flatMap(([w]) => w), regions = Object.values(REGIONS).flatMap((r) => r.words)
+  const places = [...NAMES().map((n) => n.w).filter((w) => !isWord(w, text)), ...lands].join('|'), anywhere = `(?:${places}|${regions.join('|')})\\b`
+  // "not Paris", "sin Roma ni Milan": what is not wanted leaves the text before anything else reads it
+  const s = ` ${plain(source)} `.replace(new RegExp(`${NOT}${FILL}${anywhere}(?:\\s*,?\\s+(?:or|nor|ni|o)(?:\\s+(?:in|en|a|to|por|el|la))*\\s+${anywhere}|\\s+(?:and|y)\\s+${anywhere})*`, 'g'), (m) => {
+    for (const x of findCities(m, text)) { excluded.add(x.id); left.push(city(x.id).name) }
+    for (const [cc, [w, name]] of Object.entries(COUNTRY)) if (w.some((x) => new RegExp(`\\b${x}\\b`).test(m))) { cities.forEach((c) => c.cc === cc && excluded.add(c.id)); left.push(name) }
+    for (const [name, x] of Object.entries(REGIONS)) if (x.words.some((w) => new RegExp(`\\b${w}\\b`).test(m))) { cities.forEach((c) => x.cc.includes(c.cc) && excluded.add(c.id)); left.push(name) }
+    return ' '.repeat(m.length)
+  })
+  if (left.length) assumptions.push(['Left out, as you asked: {list}', { list: [...new Set(left)].join(', ') }])
+  const hit = (re: RegExp) => { const m = s.match(re); if (m) used.push([m.index!, m.index! + m[0].length]); return m }
+  const mentions = findCities(s, text)
   const originHit = mentions.find((m) => /\b(from|desde|leaving|departing|saliendo de)\s+$/.test(s.slice(0, m.at))) ?? mentions.slice(0, 1).find((m) => new RegExp(`^\\s*(to|a|hasta|->|→|-)\\s*(${places})\\b`).test(s.slice(m.end)))
   const originId = originHit?.id ?? home
   if (!originHit) assumptions.push(['Leaving from {city}', { city: city(originId).name }])
   let cityIds = [...new Set(mentions.map((m) => m.id))].filter((id) => id !== originHit?.id)
+  for (const m of mentions) if (NEARBY[m.w]) assumptions.push(['{x} is visited from {city}. Add the visit to a day yourself.', { x: m.w.replace(/\b\w/g, (l) => l.toUpperCase()), city: city(m.id).name }])
 
-  const dur = s.match(new RegExp(`\\b${N}[\\s-]*(day|dia|week|semana|month|mes|night|noche)`))
-  const unit = dur && ({ day: 1, dia: 1, week: 7, semana: 7, month: 30, mes: 30, night: 1, noche: 1 })[dur[2]]!
-  let days = dur ? Math.max(1, Math.min(120, num(dur[1]) * unit! + (/night|noche/.test(dur[2]) ? 1 : 0))) : 0
+  // Dates first, so "3 to 12 February" is never read as a duration or a party
+  const when = readDates(s, hit, now)
+  let start: string
+  if (when && 'start' in when) { start = when.start; if (when.monthOnly) assumptions.push(['You named only the month, so it starts {date}', { date: start }]) }
+  else { if (when) unread.push(when.bad.trim()); start = addDays(now.toISOString().slice(0, 10), 75); assumptions.push(['Dates are open, starting {date}', { date: start }]) }
 
-  let start: string | null = s.match(/\b(\d{4}-\d{2}-\d{2})\b/)?.[1] ?? null
-  if (start && (Number.isNaN(Date.parse(start)) || Date.parse(start) < now.getTime() - 864e5)) start = null
-  if (!start) {
-    // "may" is also a verb, so months only count after a preposition or with a day number
-    const m = MONTHS.findIndex((w) => new RegExp(`\\b(in|en|para|during|for|early|late|mid|next|of|de|\\d{1,2}(st|nd|rd|th)?)\\s+(${w.join('|')})\\b|\\b(${w.join('|')})\\s+\\d{1,2}\\b`).test(s))
-    if (m >= 0) {
-      const d = +(s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of |de )?(?:${MONTHS[m].join('|')})`))?.[1] ?? s.match(new RegExp(`(?:${MONTHS[m].join('|')})\\s+(\\d{1,2})\\b`))?.[1] ?? 10)
-      const year = now.getUTCFullYear() + (Date.UTC(now.getUTCFullYear(), m, d) < now.getTime() + 3 * 864e5 ? 1 : 0)
-      start = new Date(Date.UTC(year, m, Math.min(d, 28))).toISOString().slice(0, 10)
-    } else {
-      start = addDays(now.toISOString().slice(0, 10), 75)
-      assumptions.push(['Dates are open, starting {date}', { date: start }])
-    }
-  }
+  const dur = hit(new RegExp(`\\b${N}[\\s-]*(day|dia|week|semana|month|mes|night|noche)\\w*`)) ?? hit(/\b()(weekend|fin de semana)\b/)
+  const stays = mentions.flatMap((m) => { const n = s.slice(0, m.at).match(new RegExp(`\\b${N}\\s*(?:(?:night|day|noche|dia)s?\\s+)?(?:in|en|at)\\s+$`)); if (n) used.push([n.index!, m.at]); return n ? [num(n[1])] : [] })
+  const unit = dur && ({ day: 1, dia: 1, week: 7, semana: 7, month: 30, mes: 30, night: 1, noche: 1 })[dur[2]]
+  let days = when && 'end' in when && when.end ? diffDays(start, when.end) + 1 : stays.length > 1 ? stays.reduce((a, b) => a + b, 0) + 1 : !dur ? 0 : unit ? Math.max(1, num(dur[1]) * unit + (/night|noche/.test(dur[2]) ? 1 : 0)) : 3
+  if (stays.length > 1) unsupported.push(['The total of nights is right, but the split between cities is set after building, in Route'])
+  if (days > 120) { days = 120; unsupported.push(['A trip holds up to 120 days']) }
 
   // The named currency wins over the sign: "$12 millones de pesos" is pesos
-  const amount = s.match(/()\b(\d[\d.,]*)\s*(k|million|millones|millon|mil)?\s*(?:de\s+)?(usd|dollars|dolares|eur|euros|gbp|pounds|cop|pesos|jpy|yen)\b/)
-    ?? s.match(/(?:(us\$|\$|€|£|usd|eur|gbp|cop|jpy)\s*)(\d[\d.,]*)\s*(k|million|millones|millon|mil|m)?\b/) ?? s.match(/()\b(\d[\d.,]*)\s*(million|millones|millon)\b/)
+  const amount = hit(/()\b(\d[\d.,]*)\s*(k|million|millones|millon|mil)?\s*(?:de\s+)?(usd|dollars|dolares|eur|euros|gbp|pounds|cop|pesos|jpy|yen)\b/)
+    ?? hit(/(?:(us\$|\$|€|£|usd|eur|gbp|cop|jpy)\s*)(\d[\d.,]*)\s*(k|million|millones|millon|mil|m)?\b/) ?? hit(/()\b(\d[\d.,]*)\s*(million|millones|millon)\b/)
+    ?? hit(/()\b(?:budget|presupuesto)(?:\s+(?:of|de|is|es|total|max\w*))*\s*:?\s*(\d[\d.,]*)\s*(k|mil|m)?\b/)
   let money: Money | null = null
   if (amount) {
     const raw = amount[2].replace(/[.,]$/, ''), clean = /[.,]\d{1,2}$/.test(raw) ? raw.replace(/[.,](?=\d{3})/g, '').replace(',', '.') : raw.replace(/[.,]/g, '')
@@ -105,17 +167,18 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
     if (tag === '$' && currency !== 'USD') assumptions.push(['Your budget is read as {x}', { x: money.currency }])
   } else assumptions.push(['No budget given, so none is enforced'])
 
-  const kids = +(s.match(/(\d+)\s*(?:kids|children|ninos|hijos)/)?.[1] ?? 0)
-  const party = s.match(new RegExp(`\\b${N}\\s*(?:people|persons|adults|travell?ers|friends|personas|adultos|amigos|viajeros)`)) ?? s.match(new RegExp(`(?:for|of|para|somos)\\s+${N}\\s*(?=[.,]|\\s*$|people|personas)`))
+  const kids = +(hit(/(\d+)\s*(?:kids|children|ninos|hijos)/)?.[1] ?? 0)
+  const party = hit(new RegExp(`\\b${N}\\s*(?:people|persons|adults|travell?ers|friends|personas|adultos|amigos|viajeros)`)) ?? hit(new RegExp(`(?:for|of|para|somos)\\s+${N}\\s*(?=[.,]|\\s*$|people|personas)`))
   let travelers = party ? num(party[1]) : /couple|my (wife|husband|partner|girlfriend|boyfriend)|pareja|esposa|esposo|novia|novio|honeymoon|romantic/.test(s) ? 2 : 1
   if (!party) assumptions.push(['{n} traveller', { n: travelers }])
+  if (travelers > 12) unsupported.push(['A trip holds up to 12 travellers'])
   travelers = Math.max(1, Math.min(12, travelers))
 
-  const interests = (Object.keys(WORDS) as Interest[]).filter((k) => WORDS[k].test(s))
+  const interests = (Object.keys(WORDS) as Interest[]).filter((k) => WORDS[k].test(s.replace(new RegExp(`${NOT}${FILL}(?:${WORDS[k].source})`, 'g'), ' ')))
   const road = /road ?trip|by car|drive through|driving|en carro|en coche|por carretera/.test(s)
   const cc = Object.entries(COUNTRY).filter(([, [w]]) => w.some((x) => new RegExp(`\\b${x}\\b`).test(s))).map(([k]) => k)
   let region = Object.keys(REGIONS).find((k) => REGIONS[k].words.some((w) => new RegExp(`\\b${w}\\b`).test(s)))
-  if (/formula (1|one)|\bf1\b|concert|festival|world cup|marathon|partido/.test(s)) unsupported.push(['Race and event dates are not read from your request. With a Ticketmaster key, each city lists the events on your dates'])
+  if (EVENT.test(s)) unsupported.push(['Race and event dates are not read from your request. With a Ticketmaster key, each city lists the events on your dates'])
   if (/visa/.test(s)) unsupported.push(['Visa rules are not evaluated. See the official links in Prepare.'])
 
   const explore = /cheapest|where (can|should|could)|destinations|anywhere|find (me )?(warm|cheap|a )|baratos|a donde|adonde/.test(s) || (!cityIds.length && !cc.length)
@@ -125,7 +188,7 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
     const max = Math.max(1, Math.floor((days - 2) / 3.2))
     const score = (c: City, i: number) => c.tags.filter((t) => interests.includes(t as Interest)).length - i * 0.4
     // One turn per country, so three countries never become three cities of the first one
-    const turns = cc.map((k) => cities.filter((c) => c.cc === k && c.id !== originId).map((c, i) => ({ c, v: score(c, i) })).sort((a, b) => b.v - a.v).map((x) => x.c.id))
+    const turns = cc.map((k) => cities.filter((c) => c.cc === k && c.id !== originId && !excluded.has(c.id)).map((c, i) => ({ c, v: score(c, i) })).sort((a, b) => b.v - a.v).map((x) => x.c.id))
     const pool = Array.from({ length: 5 }, (_, i) => turns.map((t) => t[i])).flat().filter((id): id is string => !!id).slice(0, Math.min(Math.max(max, Math.min(cc.length, days - 2)), 6))
     cityIds = cc.length > 1 ? orderRoute(pool, originId) : pool
     if (road && cc.includes('CH') && days >= 9) cityIds = [...new Set([...cityIds, 'milan', 'como'])]
@@ -136,9 +199,12 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
   if (cc.length && explore && !region) region = countryName(cc[0])
   if (!explore && cityIds.length > Math.max(1, days - 2)) questions.push(['{n} cities do not fit in {d} days. Which ones matter most?', { n: cityIds.length, d: days }])
   if (!explore && !money) questions.push(['What total budget should the plan respect?'])
+  if (cityIds.length > 9) unsupported.push(['A route holds up to 9 cities'])
+  const hours = hit(/(?:under|max|less than|menos de)\s+(\d+)\s*(?:h\b|hour|hora)/)
+  unread.push(...leftovers(s, source, used, [new RegExp(`\\b${anywhere}`, 'g'), ...Object.values(WORDS).map((w) => new RegExp(`\\b\\w*(?:${w.source})\\w*`, 'g')), new RegExp(EVENT, 'g')]))
   return {
-    intent: explore ? 'explore' : 'trip', originId, cityIds: cityIds.slice(0, 9), region, start, days, travelers, children: Math.min(kids, 11), budget: money, strict: /\b(under|max|maximum|at most|no more than|less than|strict|menos de|maximo|hasta)\b/.test(s), interests, road,
-    maxFlightHours: s.match(/(?:under|max|less than|menos de)\s+(\d+)\s*(?:h\b|hour|hora)/)?.[1] ? +s.match(/(?:under|max|less than|menos de)\s+(\d+)\s*(?:h\b|hour|hora)/)![1] : undefined,
+    intent: explore ? 'explore' : 'trip', originId, excluded: [...excluded], unread, cityIds: cityIds.slice(0, 9), region, start, days, travelers, children: Math.min(kids, 11), budget: money, strict: /\b(under|max|maximum|at most|no more than|less than|strict|menos de|maximo|hasta)\b/.test(s), interests, road,
+    maxFlightHours: hours ? +hours[1] : undefined,
     maxStops: /nonstop|non-stop|direct flight|vuelo directo/.test(s) ? 0 : undefined, stepFree: /wheelchair|step-?free|accessible|silla de ruedas|accesible/.test(s), assumptions, questions, unsupported,
   }
 }
@@ -174,8 +240,7 @@ export function createTrip(c: Constraints, rates: Rates): Trip {
   }
   const offers = quoteFlights(compose(2, null))
   // Prefer comfort, step down only as far as the budget demands
-  const rankable = offers.filter((o) => !o.selfTransfer)
-  const tries: [1 | 2 | 3, FlightOffer | null][] = [[2, rankable.find((o) => o.id.includes('balanced')) ?? rankable[0] ?? null], [2, rankable.at(-1) ?? null], [1, rankable.find((o) => o.id.includes('balanced')) ?? null], [1, rankable.at(-1) ?? null]]
+  const tries: [1 | 2 | 3, FlightOffer | null][] = [[2, offers.find((o) => o.id.includes('balanced')) ?? offers[0] ?? null], [2, offers.at(-1) ?? null], [1, offers.find((o) => o.id.includes('balanced')) ?? null], [1, offers.at(-1) ?? null]]
   for (const [tier, flight] of tries) {
     let next = compose(tier, flight)
     try { next = fitNights(next) } catch { /* shown as a conflict with a fix */ }
@@ -193,19 +258,19 @@ export function createTrip(c: Constraints, rates: Rates): Trip {
 
 // ---------------------------------------------------------------- explore anywhere
 export type Candidate = { city: City; total: Money; flight: Money; stay: Money; daily: Money; hours: number; stops: number; km: number; hi?: number; lo?: number; wetDays?: number; score: number; within: boolean; reasons: Msg[] }
-export type ExploreQuery = Pick<Constraints, 'originId' | 'start' | 'days' | 'travelers' | 'children' | 'budget' | 'interests' | 'region' | 'maxFlightHours' | 'maxStops'> & { warm?: boolean; sort?: 'match' | 'price' | 'time' }
+export type ExploreQuery = Pick<Constraints, 'originId' | 'start' | 'days' | 'travelers' | 'children' | 'budget' | 'interests' | 'region' | 'maxFlightHours' | 'maxStops'> & { excluded?: string[] } & { warm?: boolean; sort?: 'match' | 'price' | 'time' }
 
-/** Ranks every bundled city with demonstration fares and estimated daily costs. No provider is queried. */
+/** Ranks every bundled city with estimated fares and estimated daily costs. No provider is queried. */
 export function explore(q: ExploreQuery, rates: Rates): Candidate[] {
   const o = city(q.originId), from = gateway(o).code, back = addDays(q.start, q.days - 1), month = +q.start.slice(5, 7) - 1
   const region = q.region ? (REGIONS[q.region]?.cc ?? Object.keys(COUNTRY).filter((k) => COUNTRY[k][1] === q.region)) : null
   const cur = q.budget?.currency ?? 'USD', party = q.travelers + q.children, nights = Math.max(1, q.days - 1), roomCount = Math.ceil(party / 2)
   const out: Candidate[] = []
   for (const c of cities) {
-    if (c.id === o.id || (region && !region.includes(c.cc))) continue
+    if (c.id === o.id || q.excluded?.includes(c.id) || (region && !region.includes(c.cc))) continue
     const to = gateway(c).code
     if (to === from) continue
-    const go = demoSlice(from, to, q.start).filter((x) => x.kind !== 'self' && x.stops <= (q.maxStops ?? 9)), ret = demoSlice(to, from, back).filter((x) => x.kind !== 'self' && x.stops <= (q.maxStops ?? 9))
+    const go = demoSlice(from, to, q.start).filter((x) => x.stops <= (q.maxStops ?? 9)), ret = demoSlice(to, from, back).filter((x) => x.stops <= (q.maxStops ?? 9))
     if (!go.length || !ret.length) continue
     const min = (l: typeof go) => l.reduce((a, b) => (b.cents < a.cents ? b : a))
     const a = min(go), b = min(ret), hours = Math.min(...go.map((x) => x.slice.minutes)) / 60
@@ -244,10 +309,10 @@ export const ROUTES: Route[] = [
 ].filter((r) => r.cityIds.every((id) => cities.some((c) => c.id === id))) as Route[]
 
 export type RouteEstimate = { total: Money; modes: Mode[]; travelMinutes: number }
-/** Order of magnitude for a whole route: demonstration flights, daily costs and the recommended way between cities. */
+/** Order of magnitude for a whole route: estimated flights, daily costs and the recommended way between cities. */
 export function estimateRoute(ids: string[], days: number, q: Pick<ExploreQuery, 'originId' | 'start' | 'travelers' | 'children'>): RouteEstimate | null {
   const home = gateway(city(q.originId)).code, party = q.travelers + q.children, nights = splitNights(ids, Math.max(ids.length, days - 1))
-  const fare = (from: string, to: string, date: string) => (from === to ? 0 : Math.min(...demoSlice(from, to, date).filter((x) => x.kind !== 'self').map((x) => partyCents(x.cents, q.travelers, q.children, 'economy', 2))))
+  const fare = (from: string, to: string, date: string) => (from === to ? 0 : Math.min(...demoSlice(from, to, date).map((x) => partyCents(x.cents, q.travelers, q.children, 'economy', 2))))
   const legs = ids.slice(1).map((id, i) => defaultLeg(ids[i], id, q.start))
   const cents = fare(home, gateway(city(ids[0])).code, q.start) + fare(gateway(city(ids.at(-1)!)).code, home, addDays(q.start, days - 1))
     + ids.reduce((s, id, i) => { const c = city(id); return s + nights[i] * 100 * (c.nightly * 0.9 * Math.ceil(party / 2) + (c.food + c.transit + 8) * party) }, 0) + legs.reduce((s, l) => s + l.price.amount * (l.perPerson ? party : 1), 0)
@@ -261,3 +326,10 @@ export const EXAMPLES: { name: string; prompt: string }[] = [
   { name: 'Alps road trip', prompt: 'Road trip from Zurich through Lucerne, Interlaken, Milan and Como in 10 days with $4,500 for 2 people, mountains and food.' },
   { name: 'Southeast Asia', prompt: 'Backpacking from Bogotá to Bangkok, Chiang Mai, Hanoi, Siem Reap for 24 days with $3,200, culture and food.' },
 ]
+/** Suggested on the first screen. A test reads every one of them in both languages. */
+export const IDEAS = ['I want to travel from Bogotá to Japan for 15 days with a budget of $3,500. I want to visit Tokyo, Kyoto and Osaka, eat incredible food and experience Japanese culture.', 'Find warm destinations with beaches under $1,800', 'Plan a romantic trip to Italy for 10 days with $5,000', 'Find me the cheapest destinations from Bogotá in February']
+/** Suggested beside an open trip. Always about that trip, so every one of them works when typed. */
+export const editIdeas = (t: Trip): Msg[] => {
+  const has = (id: string) => id === t.originId || t.stops.some((s) => s.cityId === id), first = t.stops[0], end = city(t.stops.at(-1)?.cityId ?? t.originId), add = cities.filter((c) => !has(c.id)).reduce((a, b) => (distanceKm(b, end) < distanceKm(a, end) ? b : a))
+  return [['add {x}', { x: add.name }], ['3 people'], ['budget $4,000'], ...(first ? [['4 nights in {x}', { x: city(first.cityId).name }] as Msg] : [])]
+}

@@ -2,6 +2,7 @@ import '@fontsource-variable/geologica'
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { startHistory } from './history.ts'
 import './styles.css'
 
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -10,6 +11,7 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   componentDidCatch(e: Error) { console.error(e) }
   render() { return this.state.failed ? <main className="crash"><h1>Something broke on this screen.</h1><p>Your trips are saved in this browser.</p><button type="button" className="btn primary" onClick={() => location.reload()}>Reload</button></main> : this.props.children }
 }
+startHistory()
 createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><App /></Boundary></StrictMode>)
 const splash = document.getElementById('splash')
 setTimeout(() => { splash?.classList.add('gone'); setTimeout(() => splash?.remove(), 700) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900)

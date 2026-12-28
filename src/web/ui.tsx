@@ -1,8 +1,10 @@
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { convert, digits, format, rounded } from '../domain/money.ts'
+import type { Budget } from '../domain/budget.ts'
+import { convert, digits, format, major, rounded } from '../domain/money.ts'
+import { invented } from '../domain/providers.ts'
 import type { DataType, Money, Msg, Source, Trip } from '../domain/types.ts'
-import { date, getLang, moneyLocale, msg, t } from './i18n.ts'
+import { date, getLang, moneyLocale, msg, num, t } from './i18n.ts'
 import { useAtlas, useTrip } from './store.ts'
 
 export const cls = (...x: (string | false | null | undefined)[]) => x.filter(Boolean).join(' ')
@@ -13,16 +15,16 @@ export function Mark({ size = 26 }: { size?: number }) {
 export function Button({ kind = 'quiet', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'quiet' | 'plain' | 'icon' }) { return <button type="button" className={cls('btn', kind, className)} {...p} /> }
 export const Icon = ({ label, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) => <Button kind="icon" aria-label={label} title={label} {...p}>{children}</Button>
 
-const TAG: Record<DataType | 'user', [string, string]> = { live: ['Live', 'Answered by a provider just now'], cached: ['Snapshot', 'Real data stored earlier'], estimated: ['Estimate', 'Calculated by ATLAS, not a quote'], demo: ['Demo', 'Synthetic demonstration offer, not bookable'], user: ['Yours', 'Entered by you'] }
-export const Tag = ({ type }: { type: DataType | 'user' }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
+const TAG: Record<DataType, [string, string]> = { live: ['Live', 'Answered by a provider just now'], cached: ['Snapshot', 'Real data stored earlier'], estimated: ['Estimate', 'Calculated by ATLAS, not a quote'], demo: ['Demo', 'Test offer from a provider, not bookable'], user: ['Yours', 'Entered by you'] }
+export const Tag = ({ type }: { type: DataType }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
 export function SourceNote({ source }: { source: Source }) {
   return <p className="source"><Tag type={source.dataType} /> {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.provider}</a> : source.provider}, {new Date(source.retrievedAt).toLocaleString(getLang() === 'es' ? 'es-CO' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}{source.attribution ? `. ${t(source.attribution)}` : ''}</p>
 }
 
 /** What to call the flight and hotel prices of a trip, all together. */
 export function priceNote(trip: Trip | null): string {
-  const kinds = trip ? [trip.flight, ...trip.stops.map((s) => s.stay)].flatMap((x) => (x ? [x.source.dataType === 'demo'] : [])) : []
-  return !kinds.length || kinds.every(Boolean) ? t('Demonstration prices') : kinds.some(Boolean) ? t('Some demonstration prices') : t('Real flight and hotel prices')
+  const kinds = trip ? [trip.flight, ...trip.stops.map((s) => s.stay)].flatMap((x) => (x ? [invented(x) || x.source.dataType === 'demo'] : [])) : []
+  return !kinds.length || kinds.every(Boolean) ? t('Estimated prices') : kinds.some(Boolean) ? t('Some estimated prices') : t('Your real prices')
 }
 
 /** Money in the currency the traveller chose to see. When no rate exists the original amount is shown instead of a wrong one. */
@@ -34,7 +36,10 @@ export function useMoney() {
     const about = (m: Money) => { try { return format(rounded(convert(m, cur, rates), 3), moneyLocale()) } catch { return format(rounded(m, 3), moneyLocale()) } }
     /** Whole units for a number field. */
     const units = (m: Money) => { try { return Math.round(convert(m, cur, rates).amount / 10 ** digits(cur)) } catch { return Math.round(m.amount / 10 ** digits(m.currency)) } }
-    return { show, about, units, cur, lang, text: (m: Msg) => msg(m, (minor) => show({ amount: minor, currency: own })) }
+    const here = (m: Money) => { try { return convert(m, cur, rates) } catch { return m } }
+    /** Cost and what is left, rounded once here so every screen shows the same figures and they add up. */
+    const balance = (b: Budget, limit: Money) => { const cost = rounded(here(b.total), 3), left = here(limit).amount - cost.amount; return { cost, over: left < 0, left: { ...cost, amount: Math.abs(left) } } }
+    return { show, about, units, balance, cur, lang, text: (m: Msg) => msg(m, (minor) => show({ amount: minor, currency: own })) }
   }, [cur, own, rates, lang])
 }
 const COMMON = ['USD', 'EUR', 'GBP', 'COP', 'MXN', 'BRL', 'ARS', 'CLP', 'PEN', 'JPY', 'CAD', 'CHF']
@@ -62,6 +67,15 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close() }, [])
   return <dialog ref={ref} className={cls('dialog', wide && 'wide')} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === e.currentTarget) onClose() }}><header><h2>{title}</h2><Icon label={t('Close')} onClick={onClose}><X size={18} /></Icon></header><div className="scroll">{children}</div></dialog>
+}
+/** The price the traveller found somewhere else, typed in the currency on screen. `named` also asks what it is. */
+export function OwnPrice({ label, named, onSave }: { label: string; named?: string; onSave: (price: Money, name: string) => void }) {
+  const cur = useAtlas((s) => s.currency), [name, setName] = useState(''), [amount, setAmount] = useState(''), value = +amount.replace(/\D/g, '')
+  return <form className="form own" onSubmit={(e) => { e.preventDefault(); if (value > 0 && (!named || name.trim())) onSave(major(value, cur), name.trim()) }}>
+    {named && <label>{named}<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>}
+    <label>{label} ({cur})<input inputMode="numeric" autoComplete="off" maxLength={15} value={value ? num(value) : ''} onChange={(e) => setAmount(e.target.value)} /></label>
+    <Button type="submit" disabled={!value || (!!named && !name.trim())}>{t('Save to my trip')}</Button>
+  </form>
 }
 export const Dates = ({ a, b }: { a: string; b?: string }) => <time className="mono">{date(a)}{b ? ` → ${date(b)}` : ''}</time>
 export const safeUrl = (u?: string) => (u && /^https?:\/\//i.test(u) ? u : undefined)

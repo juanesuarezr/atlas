@@ -12,7 +12,7 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Transitous](https://transitous.org/sources/) | Train, bus and ferry departures between cities and inside them | Real answers in the app | Non-commercial, credit required. Asks for a contact: set `ATLAS_CONTACT` |
 | [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Viewpoints, parks and chargers along a road | Real answers on your own computer. The public site uses [Private.coffee](https://overpass.private.coffee/), because the main server asks websites not to use it, and that one is often too busy | Fair use, OpenStreetMap ODbL |
 | [Wikivoyage](https://en.wikivoyage.org) | Activities, operators, food and stays in each city page | Bundled, one file per city | CC BY-SA 4.0 |
-| ATLAS Demo | Synthetic flights and stays | Always on | Never real inventory |
+| ATLAS estimates | Flight and stay costs for the budget | Always on, replaced by real offers when there are any | Never an offer |
 
 ## Real prices, off until you turn them on
 
@@ -68,4 +68,4 @@ Toll prices and charger availability are not connected. ATLAS says so where it m
 5. Test failure, rate limit, partial data and expiry, as in `tests/unit/providers.test.ts`.
 6. Read its caching, attribution and redistribution terms first.
 
-Live stays come through `GET /api/stays` (`trivago()` in `src/server/real.ts`). When it has nothing, the Stays panel shows the demonstration places.
+Live stays come through `GET /api/stays` (`trivago()` in `src/server/real.ts`). When it has nothing, the Stays panel shows estimates by comfort level, the area closest to the plan and links to real prices.

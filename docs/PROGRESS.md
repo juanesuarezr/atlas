@@ -1,18 +1,18 @@
 # Progress
 
-Version 0.2.0, the travel market. 27 December 2026. Not published anywhere.
+Version 0.2.0, the travel market. 28 December 2026. Public beta at https://findatlas.world.
 
 | Milestone | State | Notes |
 | --- | --- | --- |
 | 0 Foundation | Done | One package, domain model, tests, storage |
 | 1 The world | Done | Globe, camera, markers, lifted arcs, 10 layers |
-| 2 Demonstration trip | Done | Bogotá, Tokyo, Kyoto, Osaka, Bogotá and four more samples |
+| 2 Sample trip | Done | Bogotá, Tokyo, Kyoto, Osaka, Bogotá and four more samples |
 | 3 Planning engine | Done | Editing, conflicts, budget, exact optimizer, scenarios |
-| 4 AI | Done | 41 tools, proposals, checked with one real local model |
+| 4 AI | Done | 40 tools, proposals, checked with one real local model |
 | 5 Providers | Partly | Valhalla, Open-Meteo, Frankfurter, Transitous and Overpass are live. Duffel works with a test token. Viator and Ticketmaster are written but untested with real keys. No live accommodation |
 | 6 City exploration | Done | Buildings, stays, places, real walking routes, matrix and walking areas |
 | 7 Cinematic preview | Done | Whole trip or one day, image and video capture |
-| 8 Expanded planning | Mostly | Explore, flexible dates, road trips, weather, preparation, timetables. No toll prices |
+| 8 Expanded planning | Mostly | Explore, road trips, weather, preparation, timetables. No toll prices |
 | 9 Release quality | Done | Browser, accessibility and small-screen checks, measurements, documentation |
 | 10 Travel market | Done | City pages, 12 ready routes, travel advice for each leg, your currency, files, new map layers |
 

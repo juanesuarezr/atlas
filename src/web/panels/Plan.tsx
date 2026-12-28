@@ -3,7 +3,7 @@ import { useMemo, useState, type DragEvent } from 'react'
 import { budget } from '../../domain/budget.ts'
 import { conflicts, days, setLeg, stopSchedule, type Conflict } from '../../domain/trip.ts'
 import type { CommandName } from '../../domain/commands.ts'
-import { connections } from '../../domain/providers.ts'
+import { connections, invented } from '../../domain/providers.ts'
 import { countryName } from '../../domain/planner.ts'
 import { clock, span } from '../../domain/time.ts'
 import type { Trip } from '../../domain/types.ts'
@@ -66,7 +66,7 @@ function Overview({ trip }: { trip: Trip }) {
           <li key={stop.id} className={cls('stop', open && 'open', drag === stop.id && 'dragging')} draggable={!stop.locked} onDragStart={(e) => { setDrag(stop.id); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
             <button type="button" className="stop-name" aria-expanded={open} onClick={() => set({ stopId: open ? null : stop.id, day: 0, focusPlace: null })}><strong>{s.city.name}</strong><small>{date(s.arrive)}, {t('{n} nights', { n: stop.nights })}</small>{stop.locked && <Lock size={13} aria-label={t('Locked')} />}<ChevronDown size={16} aria-hidden /></button>
             {open && <div className="stop-more">
-              <button type="button" onClick={() => set({ panel: 'stay' })}><BedDouble size={15} aria-hidden />{stop.stay ? <>{stop.stay.name}<small>{t('{x} a night', { x: about(stop.stay.nightly) })}</small></> : t('Choose a place to stay')}</button>
+              <button type="button" onClick={() => set({ panel: 'stay' })}><BedDouble size={15} aria-hidden />{stop.stay ? <>{t(stop.stay.name)}<small>{t(invented(stop.stay) ? 'about {x} a night' : '{x} a night', { x: about(stop.stay.nightly) })}</small></> : t('Choose a place to stay')}</button>
               <button type="button" onClick={() => set({ panel: 'day', day: 0 })}><CalendarDays size={15} aria-hidden />{t('{n} activities', { n: trip.items.filter((x) => x.stopId === stop.id).length })}</button>
               <button type="button" onClick={() => visit(s.city.id)}><Compass size={15} aria-hidden />{t('Tours, food and stays')}</button>
               <div className="row spread">

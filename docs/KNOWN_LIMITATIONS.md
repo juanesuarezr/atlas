@@ -2,13 +2,13 @@
 
 ## Prices and availability
 
-- With `ATLAS_REAL_PRICES` off and no Duffel token, every flight and accommodation price is synthetic.
-- A new trip always starts with a demonstration flight and stays. Pick real ones in Flights and Stays. Changing dates, travellers or cities puts a demonstration flight back, because the real one was for the old dates.
+- With `ATLAS_REAL_PRICES` off and no Duffel token, every flight and accommodation price is an estimate. ATLAS then recommends no airline or hotel: it links to real prices and keeps the one you type.
+- A new trip always starts with an estimated flight and stays. The hours of that flight are also estimates, and they decide how much of the first and last day is free. Changing dates, travellers or cities estimates the flight again, because a real one was for the old dates. A price you typed stays until you remove it.
 - A real hotel keeps the price it had when it was picked, also after changing dates. Pick it again to update it.
 - Hotels are priced as rooms for one or two people. A family may pay less in one larger room.
-- The AI agent sees real flights but only demonstration stays.
+- The AI agent sees real flights but only estimated stays.
 - Intercity fares and times, daily food and local transport costs are estimates written for ATLAS, not quotes.
-- The optimizer chooses among those same demonstration and estimated options. Its answer is exact for them, not for the real market. With live flights, alternatives still use demonstration fares.
+- The optimizer chooses among those same estimates. Its answer is exact for them, not for the real market: use it to compare routes and pace, not to decide what to buy.
 - Bag fees, tolls and vignettes are listed as unknown and left out of the total.
 
 ## Not implemented
@@ -40,8 +40,9 @@
 - Alternatives keep every activity. When a reordered trip leaves less room, some clash, and the count is shown so you can fix them.
 - The route optimizer handles up to 9 destinations. Filling free time is a heuristic.
 - Using a Claude or ChatGPT plan works only on the computer where Claude Code or Codex is signed in. An online copy needs keys.
-- The built-in reader understands common English and Spanish requests, not everything. It lists what it assumed. An AI model reads more.
+- The built-in reader understands common English and Spanish requests, not everything. It lists what it assumed, what it left out and the words it did not use. An AI model reads more.
 - Small local models can describe a proposal badly. The list of changes above the Apply button is calculated by ATLAS, so trust that one.
+- Several tabs share the same trips. When two of them change the same trip, the last change stays and the other is kept in its versions.
 - Trips and attached files live in one browser. Clearing site data deletes them: export what matters. Exports do not include the files.
 - Provider details, place descriptions and some server messages stay in English when the interface is in Spanish.
 - Offline mode opens saved trips and panels. Map tiles, photos and live answers need a connection.

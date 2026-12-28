@@ -78,7 +78,7 @@ describe('local API', () => {
   })
   test('flight search answers with labelled offers', async () => {
     const r = await (await call(createApp(), 'flights', post({ slices: [{ from: 'BOG', to: 'MAD', date: '2027-03-12' }], adults: 1, children: 0, cabin: 'economy' }))).json()
-    expect(r.offers.length).toBeGreaterThan(0); expect(r.offers.every((o: { source: { dataType: string } }) => o.source.dataType === 'demo')).toBe(true)
+    expect(r.offers.length).toBeGreaterThan(0); expect(r.offers.every((o: { source: { dataType: string } }) => o.source.dataType === 'estimated')).toBe(true)
   })
   const body = { message: 'hi', history: [], trip: null, saved: [], view: 'plan', language: 'en' }
   test('without a model the agent says so, and a model failure never leaks details', async () => {

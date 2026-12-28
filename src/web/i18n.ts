@@ -20,7 +20,7 @@ export function t(text: string, params?: Record<string, string | number>): strin
   return params ? s.replace(/\{(\w+)\}/g, (all, k) => (k in params ? String(params[k]) : all)) : s
 }
 /** Parameters named money or money2 hold minor units and are formatted by the caller's currency. */
-export const msg = (m: Msg, money: (minor: number) => string): string => t(m[0], m[1] && Object.fromEntries(Object.entries(m[1]).map(([k, v]) => [k, k.startsWith('money') ? money(+v) : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? date(v) : v])))
+export const msg = (m: Msg, money: (minor: number) => string): string => t(m[0], m[1] && Object.fromEntries(Object.entries(m[1]).map(([k, v]) => [k, k.startsWith('money') ? money(+v) : k === 'name' ? t(String(v)) : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? date(v) : v])))
 const locale = () => (lang === 'es' ? 'es-CO' : 'en-GB')
 export const date = (iso: string, style: 'short' | 'long' = 'short') => {
   const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', ...o }).format(new Date(iso)).replace('.', '')

@@ -1,7 +1,7 @@
 import { visitAllowance } from './budget.ts'
 import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
-import { demoFlights, demoSlice, demoSource, demoStays, expired, flightDates } from './providers.ts'
+import { demoFlights, demoSlice, demoSource, demoStays, expired, flightDates, invented } from './providers.ts'
 import { addDays, clock, diffDays, isOpen, openOn, span, weekday, zonedToUtc } from './time.ts'
 import type { City, FlightOffer, Item, Leg, Mode, Msg, Choice, Place, Restaurant, Source, StayOffer, Stop, Trip } from './types.ts'
 import { airports, city, gateway, groundLeg, placeById, restaurantById } from './world.ts'
@@ -56,7 +56,7 @@ export function legOptions(aId: string, bId: string, date: string): Leg[] {
   if (ferry) out.push({ ...base, mode: 'ferry', minutes: ferry.minutes, km: Math.round(km), price: usd(ferry.usd!), perPerson: true, source: estimate('ATLAS estimate', 'Typical crossing and fare. Some ferries run only part of the year.') })
   const ga = gateway(a), gb = gateway(b)
   if (km > 280 && ga.code !== gb.code) {
-    const best = demoSlice(ga.code, gb.code, date).filter((o) => o.kind !== 'self').sort((x, y) => x.cents + x.slice.minutes * 25 - y.cents - y.slice.minutes * 25)[0]
+    const best = demoSlice(ga.code, gb.code, date).sort((x, y) => x.cents + x.slice.minutes * 25 - y.cents - y.slice.minutes * 25)[0]
     // 3h30 covers both transfers, check-in, security and bags: boarding is never instantaneous
     if (best) out.push({ ...base, mode: 'flight', minutes: best.slice.minutes + 210, km: Math.round(km), price: cents(best.cents), perPerson: true, transfers: best.stops, source: demoSource(), note: `${ga.code} to ${gb.code}, door to door including airport time` })
   }
@@ -124,15 +124,15 @@ export function days(trip: Trip): Day[] {
   for (const s of sched) for (const d of list) if (d.date >= s.arrive && d.date <= s.depart) { d.stopId = s.stop.id; d.stopDay = diffDays(s.arrive, d.date) }
   if (trip.flight) flightDates(trip.flight).forEach((f, i) => {
     const same = f.depart.date === f.arrive.date
-    on(f.depart.date)?.entries.push({ id: `flight-${i}`, kind: 'flight', start: f.depart.minutes, end: same ? f.arrive.minutes : 1440, label: ['Flight {a} to {b}', { a: f.from, b: f.to }] })
+    on(f.depart.date)?.entries.push({ id: `flight-${i}`, kind: 'flight', start: f.depart.minutes, end: same ? f.arrive.minutes : 1440, label: [invented(trip.flight) ? 'Flight {a} to {b}, estimated time' : 'Flight {a} to {b}', { a: f.from, b: f.to }] })
     if (!same) on(f.arrive.date)?.entries.push({ id: `land-${i}`, kind: 'flight', start: f.arrive.minutes, end: f.arrive.minutes, label: ['Land at {b}', { b: f.to }] })
   })
   sched.forEach((s, i) => {
     if (s.stop.stay) {
       const at = Math.max(s.from, 900)
-      on(s.arrive)?.entries.push({ id: `in-${s.stop.id}`, kind: 'checkin', start: Math.min(at, 1439), end: Math.min(at, 1439), label: ['Check in at {name}', { name: s.stop.stay.name }], stopId: s.stop.id })
+      on(s.arrive)?.entries.push({ id: `in-${s.stop.id}`, kind: 'checkin', start: Math.min(at, 1439), end: Math.min(at, 1439), label: invented(s.stop.stay) ? ['Check in where you choose to stay'] : ['Check in at {name}', { name: s.stop.stay.name }], stopId: s.stop.id })
       const out = Math.min(Math.max(s.until - 30, 0), 660)
-      on(s.depart)?.entries.push({ id: `out-${s.stop.id}`, kind: 'checkout', start: out, end: out, label: ['Check out of {name}', { name: s.stop.stay.name }], stopId: s.stop.id })
+      on(s.depart)?.entries.push({ id: `out-${s.stop.id}`, kind: 'checkout', start: out, end: out, label: invented(s.stop.stay) ? ['Check out'] : ['Check out of {name}', { name: s.stop.stay.name }], stopId: s.stop.id })
     }
     const leg = trip.legs[i]
     if (leg) on(s.depart)?.entries.push({ id: `leg-${s.stop.id}`, kind: 'leg', leg: i, start: leg.departMin, end: Math.min(1440, leg.departMin + leg.minutes), label: ['Travel to {city}', { city: sched[i + 1].city.name }], stopId: s.stop.id })
@@ -183,7 +183,7 @@ export function conflicts(trip: Trip): Conflict[] {
       })
     }
     if (!stop.stay) out.push({ id: `nostay-${stop.id}`, severity: 'warn', stopId: stop.id, msg: ['No accommodation chosen in {city}', { city: s.city.name }] })
-    else if (trip.stepFree && !stop.stay.stepFree) out.push({ id: `stepstay-${stop.id}`, severity: 'warn', stopId: stop.id, msg: ['{name} is not listed as step-free', { name: stop.stay.name }] })
+    else if (trip.stepFree && !stop.stay.stepFree) out.push({ id: `stepstay-${stop.id}`, severity: 'warn', stopId: stop.id, msg: invented(stop.stay) ? ['Look for a step-free place to stay in {city}', { city: s.city.name }] : ['{name} is not listed as step-free', { name: stop.stay.name }] })
   }
   const last = sched.at(-1), back = returnSlice(trip)
   if (last && back) {
@@ -318,11 +318,10 @@ export function freeSlot(t: Trip, stopId: string, i: Pick<Item, 'minutes' | 'lat
 }
 
 // ---------------------------------------------------------------- choices
-export function pickStay(t: Pick<Trip, 'stepFree' | 'travelers'>, cityId: string, tier: 1 | 2 | 3 = 2): StayOffer {
-  const all = demoStays(city(cityId)), ok = t.stepFree ? all.filter((s) => s.stepFree) : all
-  const band = ok.filter((s) => (tier === 1 ? s.comfort <= 2 : tier === 2 ? s.comfort === 3 : s.comfort >= 4))
-  const perNight = (s: StayOffer) => Math.ceil(t.travelers.length / s.capacity) * (s.nightly.amount + (s.mandatoryFees?.amount ?? s.nightly.amount * 0.05))
-  return (band.length ? band : ok).reduce((a, b) => (perNight(b) < perNight(a) ? b : a))
+export function pickStay(t: Pick<Trip, 'travelers'>, cityId: string, tier: 1 | 2 | 3 = 2): StayOffer {
+  const all = demoStays(city(cityId)), band = all.filter((s) => (tier === 1 ? s.comfort <= 2 : tier === 2 ? s.comfort === 3 : s.comfort >= 4))
+  const perNight = (s: StayOffer) => Math.ceil(t.travelers.length / s.capacity) * s.nightly.amount
+  return band.reduce((a, b) => (perNight(b) < perNight(a) ? b : a))
 }
 /** The airport this trip uses for a city: the traveller's choice, or the usual one. */
 export const airportOf = (t: Pick<Trip, 'airports'>, cityId: string) => t.airports?.[cityId] ?? gateway(city(cityId)).code

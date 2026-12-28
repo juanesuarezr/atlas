@@ -11,7 +11,7 @@ test('with the API down, planning still works and says so', async ({ page }) => 
   await mode(page, 'Budget'); await expect(page.locator('.total strong')).toContainText('$')
 })
 
-test('a failing live provider leaves the demonstration offers and a visible reason', async ({ page }) => {
+test('a failing live provider leaves the estimates and a visible reason', async ({ page }) => {
   await page.route('**/api/flights', async (r) => { const res = await r.fetch(), j = await res.json(); await r.fulfill({ json: { ...j, reports: [{ provider: 'Duffel', ok: false, offers: 0, ms: 900, error: 'timeout' }, ...j.reports] } }) })
   await japan(page); await tab(page, 'Flights')
   await expect(page.getByText(/Duffel \(failed: timeout\)/)).toBeVisible()
@@ -32,7 +32,7 @@ test('missing credentials are listed plainly and nothing pretends to be live', a
   await button(page, 'Settings and connections').click()
   const d = page.locator('dialog')
   await expect(d).toContainText('Duffel'); await expect(d).toContainText('DUFFEL_ACCESS_TOKEN')
-  await expect(d).toContainText('ATLAS Demo')
+  await expect(d).toContainText('ATLAS estimates')
 })
 
 test('without WebGL the planner is still complete', async ({ page }) => {

@@ -4,9 +4,9 @@
 
 ![Japan plan on the globe](docs/screenshots/plan.jpg)
 
-Say "from Bogotá to Japan for 15 days with $3,500: Tokyo, Kyoto and Osaka, incredible food" and ATLAS draws the route, recommends how to move between places, compares flights and places to stay, fills every day around real opening hours, adds up the budget and offers better versions of the same trip. Or browse it like a market: pick cities or a ready route, open each one, and add what you like. Everything stays editable, and nothing leaves your computer except the requests listed below.
+Say "from Bogotá to Japan for 15 days with $3,500: Tokyo, Kyoto and Osaka, incredible food" and ATLAS draws the route, recommends how to move between places, fills every day around real opening hours, adds up the budget and offers better versions of the same trip. Or browse it like a market: pick cities or a ready route, open each one, and add what you like. Everything stays editable, and nothing leaves your computer except the requests listed below.
 
-It works with **no account and no API key**. Without keys, flight and accommodation prices are synthetic and marked **Demo** everywhere.
+It works with **no account and no API key**. Without a connected provider ATLAS is an itinerary planner: flights and stays are plain estimates for the budget, never offers, with links to real prices for your dates and a field to save the price you found.
 
 ## Run it
 
@@ -27,13 +27,13 @@ If a port is taken the next free one is used and printed. To add keys, `cp .env.
 - **Between places**: train, bus, ferry, car or plane compared, with real departures where operators publish open timetables.
 - **Your currency**: chosen from your country the first time, changed in one click.
 - **Plan**: route, flights, stays, days, road and preparation, all editing one trip, with conflicts found in each city's own time zone and a suggested fix.
-- **Where should I stay?**: ranks places by the stay plus the transport your own itinerary would need from there.
+- **Where should I stay?**: the area closest to your own plans. With a hotel provider connected, it ranks real places by the stay plus the transport your itinerary would need from there.
 - **Compare**: an exact optimizer returns the cheapest, fastest, least tiring and best balanced versions, and tables up to five scenarios. The original is never overwritten.
-- **Budget**: whole minor units, original currencies kept, unknown costs listed instead of counted as zero.
+- **Budget**: whole minor units, original currencies kept, unknown costs listed (activities included) instead of counted as zero.
 - **Preview my trip**: a camera flight through the itinerary, with pause, speed, image and video capture.
 - **Travel**: today, next activity, directions, current weather, your booking files, works offline.
 - **Road trips**: real roads, elevation, fuel or charging, daily driving limit, viewpoints and chargers along the way.
-- **AI agent** (optional): press **Connect an AI** and pick Claude or ChatGPT (your own plan, through Claude Code or Codex already signed in on this computer) or paste a Gemini, Claude or OpenAI key. It edits a draft through 41 validated tools. You approve before anything changes.
+- **AI agent** (optional): press **Connect an AI** and pick Claude or ChatGPT (your own plan, through Claude Code or Codex already signed in on this computer) or paste a Gemini, Claude or OpenAI key. It edits a draft through 40 validated tools. You approve before anything changes.
 - **Share by link**: the plan travels inside the link, without names, notes or expenses. Whoever opens it decides whether to keep it.
 - English and Spanish. Undo, versions, JSON, ICS, CSV, GeoJSON and print.
 

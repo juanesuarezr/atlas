@@ -4,6 +4,7 @@ import { budget } from '../domain/budget.ts'
 import { along, distanceKm, greatCircle, type LngLat } from '../domain/geo.ts'
 import { addDays, clock, diffDays, local, span } from '../domain/time.ts'
 import { dayItems, stopSchedule } from '../domain/trip.ts'
+import { hasPlace, invented } from '../domain/providers.ts'
 import type { Trip } from '../domain/types.ts'
 import { airports, arriveZone, city, departZone, placeById } from '../domain/world.ts'
 import { date, t, time } from './i18n.ts'
@@ -20,13 +21,13 @@ function scenes(trip: Trip, money: (n: { amount: number; currency: string }) => 
     const a = airports[g.from], b = airports[g.to]
     if (!a || !b) return
     const za = departZone(g), zb = arriveZone(g)
-    out.push({ key: `f${i}${k}`, stop, title: `${g.from} → ${g.to}`, sub: t('Schematic route, {km} km', { km: Math.round(distanceKm(a, b)).toLocaleString('en') }), facts: [`${date(local(g.depart, za).date)}, ${time(g.depart, za)} → ${time(g.arrive, zb)} ${t('local time')}`, span((Date.parse(g.arrive) - Date.parse(g.depart)) / 6e4), g.carrier], move: 'path', path: greatCircle(a, b), hold: 300 })
+    out.push({ key: `f${i}${k}`, stop, title: `${g.from} → ${g.to}`, sub: t('Schematic route, {km} km', { km: Math.round(distanceKm(a, b)).toLocaleString('en') }), facts: [`${date(local(g.depart, za).date)}, ${time(g.depart, za)} → ${time(g.arrive, zb)} ${t('local time')}`, span((Date.parse(g.arrive) - Date.parse(g.depart)) / 6e4), invented(trip.flight) ? t('Estimated time') : g.carrier], move: 'path', path: greatCircle(a, b), hold: 300 })
   })
   out.push({ key: 'home', stop: -1, title: home.name, sub: t('Your journey starts here'), facts: [date(trip.start, 'long')], move: 'fly', at: pt(home), zoom: 9.5, hold: 1500 })
   fly(0, 0)
   sched.forEach((s, i) => {
-    out.push({ key: `c${i}`, stop: i, title: s.city.name, sub: `${date(s.arrive)} → ${date(s.depart)}`, facts: [t('{n} nights', { n: s.nights }), ...(s.stop.stay ? [s.stop.stay.name, `${money(s.stop.stay.nightly)} ${t('a night')}`] : [])], move: 'fly', at: pt(s.city), zoom: 11.2, hold: 1800 })
-    if (s.stop.stay) out.push({ key: `s${i}`, stop: i, title: s.stop.stay.name, sub: t('Where you stay'), facts: s.stop.stay.near ? [t('near {x}', { x: s.stop.stay.near })] : [], move: 'fly', at: pt(s.stop.stay), zoom: 15.2, bearing: 30, hold: 1200 })
+    out.push({ key: `c${i}`, stop: i, title: s.city.name, sub: `${date(s.arrive)} → ${date(s.depart)}`, facts: [t('{n} nights', { n: s.nights }), ...(s.stop.stay ? [t(s.stop.stay.name), `${money(s.stop.stay.nightly)} ${t('a night')}`] : [])], move: 'fly', at: pt(s.city), zoom: 11.2, hold: 1800 })
+    if (hasPlace(s.stop.stay)) out.push({ key: `s${i}`, stop: i, title: s.stop.stay.name, sub: t('Where you stay'), facts: s.stop.stay.near ? [t('near {x}', { x: s.stop.stay.near })] : [], move: 'fly', at: pt(s.stop.stay), zoom: 15.2, bearing: 30, hold: 1200 })
     for (let d = 0; d <= s.nights; d++) {
       const items = dayItems(trip, s.stop.id, d).filter((x) => x.lat !== undefined)
       items.forEach((x, k) => { const p = x.placeId ? placeById.get(x.placeId) : undefined; out.push({ key: x.id, stop: i, day: diffDays(trip.start, addDays(s.arrive, d)) + 1, title: x.title, sub: `${date(addDays(s.arrive, d))}, ${clock(x.start)}`, facts: [span(x.minutes), t(x.category), ...(x.cost ? [`${money(x.cost)} ${t('per person, estimate')}`] : [])], image: p?.image && { url: p.image.url, credit: `${p.image.artist}, ${p.image.license}` }, move: 'fly', at: [x.lon!, x.lat!], zoom: 15.6, bearing: (k * 65 + d * 40) % 360, hold: 2600, walk: k === 0 ? [...(s.stop.stay ? [s.stop.stay] : []), ...items.map((y) => ({ lat: y.lat!, lon: y.lon! }))].map(({ lat, lon }) => ({ lat, lon })) : undefined }) })
@@ -71,14 +72,16 @@ export function Preview({ trip }: { trip: Trip }) {
     return () => { stop.abort(); w?.stop() }
   }, [at, list]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const close = () => { recorder.current?.stop(); void theWorld()?.setLocal([]); if (document.fullscreenElement) void document.exitFullscreen(); set({ preview: false }) }
+  const close = () => set({ preview: false })
   const jump = (dir: 1 | -1) => { const now = scene.stop, i = dir > 0 ? list.findIndex((s, k) => k > at && s.stop > now) : list.findLastIndex((s, k) => k < at && s.stop < now); setAt(i < 0 ? (dir > 0 ? list.length - 1 : 0) : dir < 0 ? list.findIndex((s) => s.stop === list[i].stop) : i) }
   const act = useRef({ close, jump })
   act.current = { close, jump }
   useEffect(() => {
     root.current?.focus()
     const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) act.current.close(); else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPlaying((p) => !p) } else if (e.key === 'ArrowRight') act.current.jump(1); else if (e.key === 'ArrowLeft') act.current.jump(-1) }
-    addEventListener('keydown', f); return () => removeEventListener('keydown', f)
+    addEventListener('keydown', f)
+    // However it closes: its button, Escape or the browser's Back
+    return () => { removeEventListener('keydown', f); recorder.current?.stop(); void theWorld()?.setLocal([]); if (document.fullscreenElement) void document.exitFullscreen() }
   }, [])
   const shot = async () => { const b = await theWorld()?.screenshot(); if (b) download('atlas-view.png', b, 'image/png'); else say('The view could not be captured.', { bad: true }) }
   const record = () => {

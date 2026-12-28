@@ -48,6 +48,9 @@ export function budget(trip: Trip, rates: Rates): Budget {
   for (const i of trip.items) if (i.cost && i.costBasis !== 'food') {
     add({ id: `item-${i.id}`, category: 'activities', stopId: i.stopId, label: [i.title], original: times(i.cost, party), dataType: i.costBasis === 'user' ? 'user' : i.costBasis === 'quote' ? 'cached' : 'estimated', state: i.status === 'confirmed' ? 'confirmed' : 'estimated' })
   }
+  // One line for all of them: their price is not known, so it is said and never counted as free
+  const open = trip.items.filter((i) => !i.cost && i.costBasis === 'unknown')
+  if (open.length) lines.push({ id: 'items-unknown', category: 'activities', label: ['Activities with no known price'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'estimated', state: 'estimated', paid: false, unknown: [open.length === 1 ? 'The price of {list} is unknown' : '{n} activities have no known price: {list}', { n: open.length, list: open.map((i) => i.title).join(', ') }] })
   if (trip.road) {
     const r = trip.road, km = trip.legs.reduce((s, l) => s + l.km, 0), nights = trip.stops.reduce((s, x) => s + x.nights, 0)
     add({ id: 'fuel', category: r.fuel === 'electric' ? 'charging' : 'fuel', label: ['{km} km at {rate} per 100 km', { km: Math.round(km), rate: `${r.per100km} ${r.fuel === 'electric' ? 'kWh' : 'L'}` }], original: times(r.fuelPrice, (km * r.per100km) / 100), dataType: 'estimated', state: 'estimated' })

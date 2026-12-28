@@ -46,7 +46,7 @@ test('invented offers leave the list as soon as a real one arrives', async () =>
   expect(r.offers.map((o) => o.source.provider)).toEqual(['Kiwi.com']); expect(r.reports.map((x) => x.provider)).toEqual(['Kiwi.com'])
 })
 test('nothing is asked to Kiwi.com or trivago unless the owner turns it on', () => {
-  expect(flightProviders({}).map((p) => p.name)).toEqual(['ATLAS Demo']); expect(flightProviders({ ATLAS_REAL_PRICES: 'on' }).map((p) => p.name)).toEqual(['Kiwi.com', 'ATLAS Demo'])
+  expect(flightProviders({}).map((p) => p.name)).toEqual(['ATLAS estimates']); expect(flightProviders({ ATLAS_REAL_PRICES: 'on' }).map((p) => p.name)).toEqual(['Kiwi.com', 'ATLAS estimates'])
   expect(registry({}).find((p) => p.id === 'trivago')!.status).toBe('not-configured')
 })
 test('hotels keep the cheapest deal and claim only what trivago says', () => {

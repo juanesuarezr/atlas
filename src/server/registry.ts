@@ -1,5 +1,5 @@
 import type { FlightOffer } from '../domain/types.ts'
-import { dedupe, demoFlightProvider, type FlightProvider, type FlightSearch, type ProviderStatus } from '../domain/providers.ts'
+import { dedupe, demoFlightProvider, invented, type FlightProvider, type FlightSearch, type ProviderStatus } from '../domain/providers.ts'
 import { duffel } from './duffel.ts'
 import { kiwi, realPrices } from './real.ts'
 import { cities } from '../domain/world.ts'
@@ -27,7 +27,7 @@ export async function searchFlights(q: FlightSearch, providers = flightProviders
     } finally { clearTimeout(timer) }
   }))
   // Once real offers exist, an invented price beside them could only mislead
-  const real = results.some((r) => r.offers.some((o) => o.source.dataType !== 'demo')), kept = results.map((r) => ({ ...r, offers: r.offers.filter((o) => !real || o.source.dataType !== 'demo') }))
+  const real = results.some((r) => r.offers.some((o) => !invented(o))), kept = results.map((r) => ({ ...r, offers: r.offers.filter((o) => !real || !invented(o)) }))
   return { offers: dedupe(kept.flatMap((r) => r.offers)), reports: kept.filter((r) => !real || r.offers.length || !r.report.ok).map((r) => r.report) }
 }
 
@@ -43,7 +43,7 @@ export function registry(env = process.env): ProviderInfo[] {
   const duffelSeen = observed('Duffel'), viatorSeen = observed('Viator'), eventsSeen = observed('Ticketmaster')
   const open = (name: string) => ({ ...(realPrices(env) ? observed(name) : { status: 'not-configured' as const, detail: 'Off. Set ATLAS_REAL_PRICES=on in .env to use it. No account needed.' }), auth: 'None', limits: 'Personal, non-commercial use. Ask before going online', freshness: 'Live', caching: 'Five minutes', env: 'ATLAS_REAL_PRICES' })
   return [
-    { id: 'demo', name: 'ATLAS Demo', kind: 'Flights and stays', status: 'demo', detail: 'Synthetic, repeatable offers. Never real inventory.', coverage: `${cities.length} cities`, auth: 'None', limits: 'None', freshness: 'Generated on request', attribution: 'None', caching: 'Allowed', docs: 'docs/PROVIDER_STATUS.md' },
+    { id: 'demo', name: 'ATLAS estimates', kind: 'Flights and stays', status: 'demo', detail: 'Calculated from distance, season and city prices. Never an offer.', coverage: `${cities.length} cities`, auth: 'None', limits: 'None', freshness: 'Generated on request', attribution: 'None', caching: 'Allowed', docs: 'docs/PROVIDER_STATUS.md' },
     { id: 'kiwi', name: 'Kiwi.com', kind: 'Flights', ...open('Kiwi.com'), coverage: 'Worldwide, low-cost airlines included', attribution: 'Kiwi.com', docs: 'https://www.kiwi.com/en/pages/mcp/' },
     { id: 'trivago', name: 'trivago', kind: 'Stays', ...open('trivago'), coverage: 'Worldwide, compares booking sites', attribution: 'trivago', docs: 'https://mcp.trivago.com/docs' },
     { id: 'duffel', name: 'Duffel', kind: 'Flights', ...(env.DUFFEL_ACCESS_TOKEN ? { ...duffelSeen, detail: duffelSeen.status === 'not-configured' ? 'Token present. Not contacted yet in this session.' : duffelSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a token to search.' }), coverage: 'Airlines Duffel sells', auth: 'Access token, self-service', limits: '60 requests per minute', freshness: 'Offers expire within about 30 minutes', attribution: 'None', caching: 'Not cached here', docs: 'https://duffel.com/docs/api', env: 'DUFFEL_ACCESS_TOKEN' },

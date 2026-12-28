@@ -40,6 +40,9 @@ function Basics({ c, update, open: start }: { c: Constraints; update: (p: Partia
   </section>
 }
 
+/** What the reader could not use from the request. Said first, because the traveller believes it was understood. */
+const Unread = ({ c }: { c: Constraints }) => (c.unread.length ? <div className="ask"><p>{t('Not used from your text: {x}', { x: c.unread.join(', ') })}. {t('If it is a place, ATLAS may not have it: check the list of cities.')}</p></div> : null)
+
 export function Explore() {
   const { visiting, request } = useAtlas()
   return visiting ? <Market key={visiting} cityId={visiting} /> : request?.intent === 'trip' ? <Draft /> : <Browse />
@@ -52,6 +55,7 @@ function Browse() {
   const people = c.travelers + c.children
   return <div className="panel-body browse">
     <h2>{t('Explore anywhere')}</h2>
+    <Unread c={c} />
     <Basics c={c} update={update} open={false} />
     <Tabs label={t('What to look for')} value={tab} options={[['places', t('Destinations')], ['routes', t('Routes between countries')]]} onChange={setTab} />
     {tab === 'routes' ? <Routes c={c} update={update} /> : <>
@@ -62,7 +66,7 @@ function Browse() {
         <label><span className="sr">{t('Sort')}</span><select value={q.sort ?? 'match'} onChange={(e) => set({ exploring: { ...q, sort: e.target.value as 'match' } })}><option value="match">{t('Best match')}</option><option value="price">{t('Lowest cost')}</option><option value="time">{t('Shortest flight')}</option></select></label>
         <button type="button" className="chip" aria-pressed={!!q.warm} title={t('Warm, 24° or more')} onClick={() => set({ exploring: { ...q, warm: !q.warm } })}>{t('Warm')}</button>
       </div></Refine>
-      <p className="hint">{t('{n} places', { n: list.length })}. {t('Total for {d} days and {p}, flights included.', { d: c.days, p: people === 1 ? t('1 traveller') : t('{n} travellers', { n: people }) })} <Tag type="demo" /></p>
+      <p className="hint">{t('{n} places', { n: list.length })}. {t('Total for {d} days and {p}, flights included.', { d: c.days, p: people === 1 ? t('1 traveller') : t('{n} travellers', { n: people }) })} <Tag type="estimated" /></p>
       {!list.length && <p className="empty">{t('Nothing matches. Try a longer flight, another region or fewer filters.')}</p>}
       <ul className="cards">{list.map((x) => { const photo = cityPhoto(x.city.id); return (
         <li key={x.city.id} className={cls(hovered === x.city.id && 'on')} onMouseEnter={() => set({ hovered: x.city.id })}>
@@ -85,8 +89,8 @@ function Routes({ c, update }: { c: Constraints; update: (p: Partial<Constraints
   /** A ready route never starts over budget: the budget rises to what it costs. */
   const budgetFor = (total: Money, now: Money) => { try { const cost = convert(total, now.currency, rates); return cost.amount * 1.1 > now.amount ? rounded(convert({ ...total, amount: Math.round(total.amount * 1.1) }, cur, rates)) : now } catch { return now } }
   return <>
-    <p className="hint">{t('Complete routes with the recommended way to move between cities. Open one and change anything.')} <Tag type="demo" /></p>
-    <ul className="routes">{list.map(({ r, e }) => <li key={r.id}><button type="button" onClick={() => update({ intent: 'trip', budget: c.budget && budgetFor(e.total, c.budget), picks: [], cityIds: r.cityIds, days: r.days, interests: r.interests, assumptions: [], questions: [] })}>
+    <p className="hint">{t('Complete routes with the recommended way to move between cities. Open one and change anything.')} <Tag type="estimated" /></p>
+    <ul className="routes">{list.map(({ r, e }) => <li key={r.id}><button type="button" onClick={() => update({ intent: 'trip', budget: c.budget && budgetFor(e.total, c.budget), picks: [], cityIds: r.cityIds, days: r.days, interests: r.interests, assumptions: [], questions: [], unsupported: [], unread: [], excluded: [] })}>
       <span className="strip">{r.cityIds.slice(0, 4).map((id) => <span key={id} className="photo">{cityPhoto(id)?.image && <img src={cityPhoto(id)!.image!.url} alt="" loading="lazy" />}</span>)}</span>
       <span className="row spread"><strong>{t(r.name)}</strong><span className="price">{about(e.total)}</span></span>
       <span className="path">{r.cityIds.map((id, i) => { const L = i ? MODE_ICON[e.modes[i - 1]] : null; return <span key={id}>{L && <L size={13} aria-label={t('then')} />}{city(id).name}</span> })}</span>
@@ -110,6 +114,7 @@ function Draft() {
   return <div className="panel-body draft">
     <Button kind="plain" className="back" onClick={() => update({ intent: 'explore' })}><ArrowLeft size={16} aria-hidden /> {t('Keep exploring')}</Button>
     <h2>{c.assumptions.length ? t('Your request, as understood') : t('Your route')}</h2>
+    <Unread c={c} />
     {!!c.questions.length && <div className="ask">{c.questions.map((q) => <p key={q[0]}><Text m={q} /></p>)}</div>}
     <div className="row spread"><h3>{t('Destinations')}</h3>{c.cityIds.length > 2 && !c.road && <Button kind="plain" onClick={() => update({ cityIds: orderRoute(c.cityIds, c.originId) })}>{t('Shortest order')}</Button>}</div>
     <ol className="route-draft">{c.cityIds.map((id, i) => { const n = picks.filter((p) => p.cityId === id).length, hint = i < c.cityIds.length - 1 && way(id, c.cityIds[i + 1]); return <li key={`${id}${i}`}><button type="button" className="name" onClick={() => visit(id)}>{city(id).name}<small>{t(countryName(city(id).cc))}{n > 0 && `, ${t('{n} plans chosen', { n })}`}</small></button><span className="tools"><button type="button" aria-label={t('Move {x} earlier', { x: city(id).name })} disabled={!i} onClick={() => move(i, -1)}><ChevronDown size={16} className="up" /></button><button type="button" aria-label={t('Move {x} later', { x: city(id).name })} disabled={i === c.cityIds.length - 1} onClick={() => move(i, 1)}><ChevronDown size={16} /></button><button type="button" aria-label={t('Remove {x}', { x: city(id).name })} onClick={() => update({ cityIds: c.cityIds.filter((_, k) => k !== i), picks: picks.filter((p) => p.cityId !== id) })}>×</button></span>{hint && <p className="way"><hint.Icon size={14} aria-hidden /> {hint.text}</p>}</li> })}</ol>

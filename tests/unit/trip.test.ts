@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import { budget } from '../../src/domain/budget.ts'
 import { fixAll, diffTrips, execute, interpretEdit, type Ctx } from '../../src/domain/commands.ts'
-import { fromJson, toCsv, toGeoJson, toIcs, toJson } from '../../src/domain/export.ts'
-import { createTrip, explore, parseRequest, EXAMPLES } from '../../src/domain/planner.ts'
+import { fromJson, migrate, toCsv, toGeoJson, toIcs, toJson } from '../../src/domain/export.ts'
+import { createTrip, editIdeas, explore, IDEAS, parseRequest, EXAMPLES } from '../../src/domain/planner.ts'
+import es from '../../src/web/es.ts'
 import { flightDates } from '../../src/domain/providers.ts'
 import { conflicts, days, endDate, freeSlot, LockedError, moveStop, PlanError, stopSchedule, withStops } from '../../src/domain/trip.ts'
 import { Trip } from '../../src/domain/types.ts'
@@ -26,6 +27,31 @@ describe('reading a request', () => {
     expect(parseRequest('Lima to Madrid and Rome, 12 days', NOW)).toMatchObject({ originId: 'lima', cityIds: ['madrid', 'rome'] })
     expect(parseRequest('Bogotá to Japan, 15 days, Tokyo and Kyoto', NOW)).toMatchObject({ originId: 'bogota', cityIds: ['tokyo', 'kyoto'] })
     expect(parseRequest('I may go to Rome for a week', NOW).days).toBe(7)
+  })
+  test.each([
+    ['Roma del 3 al 12 de febrero', '2027-02-03', 10], ['Rome February 3 to 12', '2027-02-03', 10], ['Rome, 3-12 Feb', '2027-02-03', 10], ['París del 28 de enero al 5 de febrero', '2027-01-28', 9], ['Rome from Dec 30 until Jan 5', '2026-12-30', 7], ['Roma del 28 de diciembre de 2027 al 5 de enero', '2027-12-28', 9],
+    ['Rome between 3 and 12 March 2028', '2028-03-03', 10], ['Rome 2027-02-03 to 2027-02-12', '2027-02-03', 10], ['Rome on 31 January, 5 days', '2027-01-31', 5], ['Roma del lunes 8 al viernes 12 de febrero', '2027-02-08', 5],
+  ])('dates in "%s"', (text, start, days) => { expect(parseRequest(text, NOW)).toMatchObject({ start, days, unread: [] }) })
+  test('dates that make no sense are said, not guessed', () => {
+    expect(parseRequest('Roma del 12 al 3 de febrero', NOW).unread).toEqual(['12 al 3 de febrero']); expect(parseRequest('Rome on 30 February', NOW).unread).toEqual(['30 february'])
+    expect(parseRequest('Rome in May', NOW).assumptions.map((m) => m[0])).toContain('You named only the month, so it starts {date}')
+  })
+  test('what is not wanted stays out', () => {
+    for (const x of ['Rome, not Paris', 'Roma pero no París', 'Roma sin pasar por París ni Milán', 'Rome instead of Paris']) expect(parseRequest(x, NOW), x).toMatchObject({ cityIds: ['rome'], unread: [] })
+    const italy = parseRequest('Italy but not Venice, 10 days', NOW); expect(italy.cityIds).not.toContain('venice'); expect(italy.excluded).toEqual(['venice'])
+    const { excluded } = parseRequest('warm beaches but not Mexico', NOW); expect(explore({ originId: 'bogota', start: '2027-03-12', days: 10, travelers: 1, children: 0, budget: null, interests: ['beach'], excluded }, rates).some((x) => x.city.cc === 'MX')).toBe(false)
+    expect(parseRequest('Rome without museums', NOW).interests).toEqual([]); expect(parseRequest('I have not been to Paris', NOW).cityIds).toEqual(['paris'])
+  })
+  test('what was not understood is said', () => {
+    expect(parseRequest('Paris and Machu Picchu', NOW)).toMatchObject({ cityIds: ['paris', 'cusco'], unread: [] })
+    expect(parseRequest('Paris and Atlantis', NOW)).toMatchObject({ cityIds: ['paris'], unread: ['Atlantis'] })
+    expect(parseRequest('un viaje a Nara y Hakone de 5 días', NOW)).toMatchObject({ intent: 'explore', unread: ['Nara', 'Hakone'] })
+    expect(parseRequest('15 people to Rome', NOW).unsupported).toContainEqual(['A trip holds up to 12 travellers'])
+  })
+  test('nothing ATLAS suggests typing contains a word it cannot read', () => {
+    for (const x of [...EXAMPLES.map((e) => e.prompt), ...IDEAS]) for (const y of [x, es[x] ?? x]) expect(parseRequest(y, NOW).unread, y).toEqual([])
+    const fill = (s: string, p: object = {}) => s.replace(/\{(\w+)\}/g, (_, k) => String(p[k as keyof typeof p]))
+    for (const trip of [plan(), plan('Naples and Rome for 10 days')]) for (const [m, p] of editIdeas(trip)) for (const y of [fill(m, p), fill(es[m], p)]) expect(interpretEdit(y, ctx(trip)), y).toMatchObject({ unread: [] })
   })
   test('unsupported wishes are stated instead of ignored', () => expect(parseRequest('Formula 1 weekend in Milan', NOW).unsupported.length).toBe(1))
   test('open questions become an exploration', () => expect(parseRequest('Find me the cheapest destinations from Bogotá', NOW).intent).toBe('explore'))
@@ -144,13 +170,23 @@ describe('commands', () => {
     expect(conflicts(fixed).some((c) => c.id === 'return-date')).toBe(false)
   })
   test('plain words edit the open trip, in both languages', () => {
-    const t = plan(), of = (s: string) => interpretEdit(s, ctx(t))?.map((e) => e.command)
+    const t = plan(), of = (s: string) => interpretEdit(s, ctx(t))?.edits.map((e) => e.command)
     expect(of('add Hiroshima')).toEqual(['addDestination']); expect(of('quita Osaka')).toEqual(['removeDestination']); expect(of('budget $4,000')).toEqual(['updateTripConstraints']); expect(of('make it cheaper')).toEqual(['optimizeItinerary']); expect(of('3 people')).toEqual(['updateTripConstraints'])
-    expect(interpretEdit('3 noches en Tokio', ctx(t))).toEqual([{ command: 'setNights', args: { stopId: t.stops[0].id, nights: 3 } }])
+    expect(interpretEdit('3 noches en Tokio', ctx(t))).toEqual({ edits: [{ command: 'setNights', args: { stopId: t.stops[0].id, nights: 3 } }], unread: [] })
     expect(of('¿qué puedo hacer en Tokio si llueve?')).toBeUndefined()
-    const more = run(t, 'updateTripConstraints', interpretEdit('3 people', ctx(t))![0].args)
+    const more = run(t, 'updateTripConstraints', interpretEdit('3 people', ctx(t))!.edits[0].args)
     expect(more.travelers.length).toBe(3)
     expect(diffTrips(t, more, rates).map((m) => m[0])).toContain('{a} travellers becomes {b}')
+  })
+  test('an edit replaces, dates and sizes a city, and says what it could not use', () => {
+    const t = plan(), [tokyo, , osaka] = t.stops, of = (s: string) => interpretEdit(s, ctx(t))
+    expect(of('add Naples and Nara')).toEqual({ edits: [{ command: 'addDestination', args: { cityId: 'naples' } }], unread: ['Nara'] })
+    expect(of('add Nara')).toBeNull()
+    expect(of('Hiroshima instead of Osaka')?.edits).toEqual([{ command: 'removeDestination', args: { stopId: osaka.id } }, { command: 'addDestination', args: { cityId: 'hiroshima' } }])
+    expect(of('cambia Osaka por Hiroshima')?.edits.map((e) => e.command)).toEqual(['removeDestination', 'addDestination'])
+    expect(of('agrega Nápoles 3 noches')?.edits).toEqual([{ command: 'addDestination', args: { cityId: 'naples', nights: 3 } }])
+    expect(of('5 nights in Tokyo, remove Osaka')?.edits).toEqual([{ command: 'removeDestination', args: { stopId: osaka.id } }, { command: 'setNights', args: { stopId: tokyo.id, nights: 5 } }])
+    expect(of('del 3 al 12 de febrero')?.edits).toEqual([{ command: 'updateTripConstraints', args: { days: 10, start: '2027-02-03' } }])
   })
 })
 
@@ -181,6 +217,11 @@ describe('budget', () => {
     const t = bare(), b = budget({ ...t, stops: t.stops.map((s, i) => (i ? s : { ...s, stay: null })) }, rates)
     expect(b.unknowns.map((m) => m[0])).toContain('Accommodation in {city} is not chosen, so it is missing from the total')
   })
+  test('activities with no known price are named in one line, and known or free ones are not', () => {
+    const t = bare(), [s] = t.stops, item = (title: string, x: object) => activity(s.id, 1, 600, { title, cost: null, ...x })
+    const b = budget({ ...t, items: [item('Tour', { costBasis: 'unknown' }), item('Show', { costBasis: 'unknown' }), item('Park', { costBasis: 'free' }), item('Lunch', { costBasis: 'food' }), item('Museum', { costBasis: 'user', cost: { amount: 1500, currency: 'USD' } })] }, rates)
+    expect(b.unknowns.filter((m) => /no known price/.test(m[0]))).toEqual([['{n} activities have no known price: {list}', { n: 2, list: 'Tour, Show' }]])
+  })
   test('a road trip prices fuel, rental and parking, and says tolls are unknown', () => {
     const b = budget(plan(EXAMPLES[3].prompt), rates)
     expect(b.byCategory.map(([k]) => k)).toEqual(expect.arrayContaining(['fuel', 'rental car', 'parking']))
@@ -194,6 +235,11 @@ describe('import and export', () => {
     expect(back.id).not.toBe(t.id)
     expect({ ...back, id: 0, groupId: 0 }).toEqual({ ...JSON.parse(JSON.stringify(t)), id: 0, groupId: 0 })
     expect(budget(back, rates).total).toEqual(budget(t, rates).total)
+  })
+  test('trips saved with invented airlines and hotels keep their amounts and lose the names', () => {
+    const t = plan(), f = t.flight!, old = { ...t, flight: { ...f, bags: 0, slices: f.slices.map((s) => ({ ...s, segments: s.segments.map((g) => ({ ...g, carrier: 'Meridian Demo Air' })) })), source: { ...f.source, dataType: 'demo' } }, stops: t.stops.map((s) => ({ ...s, stay: { ...s.stay!, id: `demo-${s.cityId}-2`, name: 'Compass Rooms', near: 'Nowhere Lane', source: { ...s.stay!.source, dataType: 'demo' } } })) }
+    const back = Trip.parse(migrate(old)); expect(JSON.stringify(back)).not.toMatch(/Demo Air|Compass|Nowhere|"demo"/); expect(back.flight!.price).toEqual(f.price); expect(back.stops.map((s) => s.stay!.nightly)).toEqual(t.stops.map((s) => s.stay!.nightly))
+    expect(migrate({ stops: [null], flight: 3 })).toBeTruthy()
   })
   test('broken, foreign and newer files are refused with a reason', () => {
     expect(() => fromJson('nope')).toThrow(/JSON/); expect(() => fromJson('{"trip":{"schema":1}}')).toThrow(/valid ATLAS/); expect(() => fromJson(JSON.stringify({ trip: { ...plan(), schema: 99 } }))).toThrow(/newer/)
@@ -213,7 +259,7 @@ describe('import and export', () => {
     expect(ics).toContain(`DTSTART:${start}T010000Z`) // 10:00 in Tokyo
     expect(ics).toContain('Sushi\\, sake\\;'); expect(ics).toContain('line\\nbreak')
     expect(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true)
-    expect(ics).toContain('(demo\\, not booked)')
+    expect(ics).toContain('(estimated time\\, not booked)')
   })
   test('GeoJSON labels flights as schematic', () => {
     const g = toGeoJson(plan()); expect(g.features.filter((f) => f.properties!.kind === 'flight').every((f) => f.properties!.schematic)).toBe(true); expect(g.features.length).toBeGreaterThan(30)

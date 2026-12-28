@@ -1,13 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import { budget } from '../../src/domain/budget.ts'
 import { execute } from '../../src/domain/commands.ts'
-import { distanceKm } from '../../src/domain/geo.ts'
 import { optimizeDay, optimizeTrip, orderDay, pareto, planStop, routeFrontier, scoreStays, settle } from '../../src/domain/optimize.ts'
-import { demoSlice, demoStays, partyCents, seeded } from '../../src/domain/providers.ts'
+import { demoSlice, demoStays, hasPlace, invented, partyCents, seeded } from '../../src/domain/providers.ts'
 import { addDays, isOpen, openOn, weekday } from '../../src/domain/time.ts'
-import { approxHop, conflicts, dayItems, legOptions, pickStay, stopSchedule } from '../../src/domain/trip.ts'
+import { approxHop, conflicts, dayItems, legOptions, stopSchedule } from '../../src/domain/trip.ts'
 import type { Leg, Trip } from '../../src/domain/types.ts'
-import { city, gateway, placeById, restaurantById } from '../../src/domain/world.ts'
+import { city, gateway, placeById, places, restaurantById } from '../../src/domain/world.ts'
 import { activity, bare, plan, rates } from './fixtures.ts'
 
 type V = { cost: number; minutes: number; strain: number }
@@ -22,7 +21,7 @@ function bruteForce(trip: Trip): V[] {
     const c = order.map((i) => trip.stops[i].cityId)
     let acc: V[] = [{ cost: 0, minutes: 0, strain: 0 }]
     for (let i = 1; i < c.length; i++) { const o = legOptions(c[i - 1], c[i], trip.start); acc = acc.flatMap((a) => o.map((l) => ({ cost: a.cost + l.price.amount * (l.perPerson ? trip.travelers.length : 1), minutes: a.minutes + l.minutes, strain: a.strain + legStrain(l) }))) }
-    for (const s of [demoSlice(home, gateway(city(c[0])).code, trip.start), demoSlice(gateway(city(c.at(-1)!)).code, home, end)]) acc = acc.flatMap((a) => s.map((o) => ({ cost: a.cost + partyCents(o.cents, trip.travelers.length, 0, trip.cabin, 2), minutes: a.minutes + o.slice.minutes, strain: a.strain + o.stops * 2 + (o.kind === 'self' ? 3 : 0) + (o.overnight ? 3 : 0) })))
+    for (const s of [demoSlice(home, gateway(city(c[0])).code, trip.start), demoSlice(gateway(city(c.at(-1)!)).code, home, end)]) acc = acc.flatMap((a) => s.map((o) => ({ cost: a.cost + partyCents(o.cents, trip.travelers.length, 0, trip.cabin, 2), minutes: a.minutes + o.slice.minutes, strain: a.strain + o.stops * 2 + (o.overnight ? 3 : 0) })))
     all.push(...acc)
   }
   return pareto(all)
@@ -110,11 +109,14 @@ describe('days', () => {
 
 describe('where to stay', () => {
   test('the adjusted cost adds the transport this itinerary needs', () => {
-    const t = plan(), list = scoreStays(t, t.stops[0].id, demoStays(city('tokyo')))
+    const t = plan(), list = scoreStays(t, t.stops[0].id, places.filter((p) => p.cityId === 'tokyo').slice(0, 6).map((p, i) => ({ ...demoStays(city('tokyo'))[1], id: `real-${i}`, lat: p.lat, lon: p.lon })))
     expect(list.map((s) => s.adjustedCents)).toEqual(list.map((s) => s.adjustedCents).toSorted((a, b) => a - b))
     for (const s of list) expect(s.adjustedCents).toBe(s.stayCents + s.mobilityCents)
     expect(new Set(list.map((s) => s.mobilityCents)).size).toBeGreaterThan(1)
   })
-  test('step-free trips only get step-free places', () => expect(pickStay({ stepFree: true, travelers: bare().travelers }, 'tokyo').stepFree).toBe(true))
-  test('demonstration places sit inside their city', () => { for (const s of demoStays(city('kyoto'))) expect(distanceKm(s, city('kyoto'))).toBeLessThan(25) })
+  test('a place the traveller chose is never swapped by a cheaper estimate', () => {
+    const t = plan(), mine = { ...t.stops[0].stay!, id: 'own-1', name: 'My hotel', source: { ...t.stops[0].stay!.source, dataType: 'user' as const } }
+    for (const a of optimizeTrip({ ...t, stops: t.stops.map((s, i) => (i ? s : { ...s, stay: mine })) }, rates).alternatives) expect(a.trip.stops.find((s) => s.id === t.stops[0].id)!.stay).toEqual(mine)
+  })
+  test('an estimated stay never pretends to be a place', () => { for (const s of demoStays(city('kyoto'))) { expect(invented(s)).toBe(true); expect(hasPlace(s)).toBe(false); expect(s.near).toBeUndefined(); expect(s.source.dataType).toBe('estimated') } })
 })

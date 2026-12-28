@@ -16,6 +16,7 @@ test('one thing fills a small screen at a time: the panel, the map or the questi
   await page.goto('/'); await expect(page.getByRole('navigation', { name: 'Modes' })).toBeHidden()
   await button(page, 'See destinations').tap(); await expect(page.locator('.cards button').first()).toBeInViewport()
   await button(page, 'Map').tap(); await expect(page.locator('.panel')).toBeHidden(); await expect(button(page, 'Zoom in')).toBeVisible()
+  await page.goBack(); await expect(page.locator('.cards button').first()).toBeInViewport(); await button(page, 'Map').tap(); await expect(page.locator('.panel')).toBeHidden()
   await button(page, 'Back to the list').tap(); await expect(page.locator('.cards button').first()).toBeInViewport()
   await page.locator('.brand').tap(); await ask(page, JAPAN)
   await expect(page.getByLabel('Total budget (USD)')).toHaveValue('3,500'); await expect(button(page, 'Build this trip')).toBeInViewport()

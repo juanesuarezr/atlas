@@ -3,7 +3,8 @@ import { create } from 'zustand'
 import { diffTrips, execute, fixAll, interpretEdit, LAYERS, UiAction, type AppMode, type CommandName, type LayerId } from '../domain/commands.ts'
 import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
-import { countryName, createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
+import { mergeById } from '../domain/merge.ts'
+import { countryName, createTrip, editIdeas, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights } from '../domain/providers.ts'
 import { fromLink, toLink } from '../domain/share.ts'
 import { localize, renamed } from './names.ts'
@@ -34,10 +35,9 @@ const near = cities.find((c) => c.tz === Intl.DateTimeFormat().resolvedOptions()
 export const HOME = near?.id ?? 'bogota'
 const localCurrency = currencyOf(near?.cc ?? new Intl.Locale(navigator.language).region)
 
-/** Reads saved trips one by one. Anything unreadable is set aside, never deleted. */
-function load() {
+/** Reads saved trips one by one and counts what cannot be read, which is set aside and never deleted. */
+function read(raw: string | null) {
   const out = { trips: {} as Record<string, Trip>, versions: {} as Record<string, Version[]>, activeId: null as string | null, lang: (navigator.language.startsWith('es') ? 'es' : 'en') as Lang, quality: 'high' as 'high' | 'low', currency: localCurrency, layers: defaultLayers, damaged: 0 }
-  const raw = localStorage.getItem(KEY)
   if (!raw) return out
   try {
     const s = Saved.parse(JSON.parse(raw))
@@ -47,10 +47,13 @@ function load() {
     out.lang = s.lang; out.quality = s.quality; out.currency = s.currency ?? localCurrency
     out.layers = Object.fromEntries(LAYERS.map((l) => [l, s.layers[l] ?? defaultLayers[l]])) as Record<LayerId, boolean>
   } catch { out.damaged++ }
-  if (out.damaged) localStorage.setItem(`${KEY}.damaged.${Date.now()}`, raw)
   return out
 }
-const boot = load()
+const setAside = (raw: string) => localStorage.setItem(`${KEY}.damaged.${Date.now()}`, raw)
+/** What this browser had saved the last time this tab looked or wrote. */
+let seen = localStorage.getItem(KEY)
+const boot = read(seen)
+if (boot.damaged) setAside(seen!)
 setLang(boot.lang)
 
 export type LiveRoad = { minutes: number; km: number; path: LngLat[]; hasToll: boolean; hasFerry: boolean; elevation?: [number, number][]; source: Source }
@@ -59,32 +62,58 @@ export type State = {
   mode: AppMode; panel: Panel; stopId: string | null; kept: string | null; day: number; focusPlace: string | null; highlight: string | null
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null; hotels: { stopId: string; list: StayOffer[] } | null
-  proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean } | null; chat: ChatLine[]; thinking: boolean
-  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; front: 'panel' | 'map' | 'ask'; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
+  proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean; unread?: string[] } | null; chat: ChatLine[]; thinking: boolean
+  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; listing: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; front: 'panel' | 'map' | 'ask'; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
   kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, hotels: null, proposal: null, chat: [], thinking: false,
-  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, roads: {}, tracks: {}, undocked: false, front: 'panel', saveError: false, savedAt: null,
+  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, listing: false, roads: {}, tracks: {}, undocked: false, front: 'panel', saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
-const get = useAtlas.getState
+export const get = useAtlas.getState
 export const set = useAtlas.setState
 export const useTrip = () => useAtlas((s) => (s.activeId ? (s.trips[s.activeId] ?? null) : null))
 const active = () => { const s = get(); return s.activeId ? (s.trips[s.activeId] ?? null) : null }
 export const say = (text: string, extra: { undo?: boolean; bad?: boolean; connect?: boolean } = {}) => set({ notice: { text, ...extra } })
 
 // ---------------------------------------------------------------- saving
+const written = (s: State) => JSON.stringify({ trips: Object.values(s.trips), versions: s.versions, activeId: s.activeId, lang: s.lang, quality: s.quality, currency: s.currency, layers: s.layers })
+/** Brings in what another tab saved. Nothing it did is lost, and nothing changed here is either. */
+let absorbing = false
+function absorb(raw: string | null) {
+  if (raw === seen || !raw) return
+  const s = get(), was = read(seen), theirs = read(raw), mine = read(written(s))
+  if (theirs.damaged) setAside(raw)
+  // When something there cannot be read, a missing trip does not count as deleted
+  const { merged, lost } = mergeById(theirs.damaged ? {} : was.trips, mine.trips, theirs.trips)
+  const trips = Object.fromEntries(Object.entries(merged).map(([id, t]) => [id, t === mine.trips[id] ? s.trips[id] : t])), versions: State['versions'] = {}
+  for (const id of Object.keys(trips)) {
+    const all = [...(lost[id] ? [{ at: new Date().toISOString(), label: 'From another tab', trip: lost[id] }] : []), ...(s.versions[id] ?? []), ...(theirs.versions[id] ?? [])]
+    const list = [...new Map(all.map((v) => [v.at + v.label, v])).values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 15)
+    if (list.length) versions[id] = list
+  }
+  seen = raw
+  absorbing = true
+  const gone = !!s.activeId && !trips[s.activeId]
+  const pref = <K extends 'currency' | 'quality' | 'layers' | 'lang'>(k: K) => (JSON.stringify(mine[k]) === JSON.stringify(was[k]) ? theirs[k] : s[k])
+  set({ trips, versions, currency: pref('currency'), quality: pref('quality'), layers: pref('layers'), ...(s.activeId && trips[s.activeId] !== s.trips[s.activeId] ? { past: [], future: [], proposal: null } : {}), ...(gone ? { activeId: null, stopId: null, preview: false, mode: 'explore' as const, notice: { text: 'This trip was deleted in another tab.' } } : {}) })
+  if (pref('lang') !== s.lang) void speak(pref('lang'))
+  absorbing = false
+}
 function persist() {
-  const s = get()
   try {
-    localStorage.setItem(KEY, JSON.stringify({ trips: Object.values(s.trips), versions: s.versions, activeId: s.activeId, lang: s.lang, quality: s.quality, currency: s.currency, layers: s.layers }))
+    absorb(localStorage.getItem(KEY))
+    const text = written(get())
+    localStorage.setItem(KEY, text)
+    seen = text
     set({ saveError: false, savedAt: new Date().toISOString() })
   } catch { set({ saveError: true }) }
 }
 let timer: ReturnType<typeof setTimeout> | undefined
-useAtlas.subscribe((s, p) => { if (s.trips !== p.trips || s.versions !== p.versions || s.activeId !== p.activeId || s.lang !== p.lang || s.quality !== p.quality || s.currency !== p.currency || s.layers !== p.layers) { clearTimeout(timer); timer = setTimeout(persist, 250) } })
+useAtlas.subscribe((s, p) => { if (!absorbing && (s.trips !== p.trips || s.versions !== p.versions || s.activeId !== p.activeId || s.lang !== p.lang || s.quality !== p.quality || s.currency !== p.currency || s.layers !== p.layers)) { clearTimeout(timer); timer = setTimeout(persist, 250) } })
+addEventListener('storage', (e) => { if (e.key === KEY) absorb(e.newValue) })
 addEventListener('pagehide', () => { clearTimeout(timer); persist() })
 
 // ---------------------------------------------------------------- trips
@@ -137,10 +166,10 @@ const named = speak(boot.lang)
 // ---------------------------------------------------------------- marketplace
 export function defaultRequest(): Constraints {
   const s = get(), t = active()
-  if (t) return { intent: 'explore', originId: t.originId, cityIds: [], start: t.start, days: t.days, travelers: t.travelers.filter((x) => x.type === 'adult').length || 1, children: t.travelers.filter((x) => x.type === 'child').length, budget: t.budget, strict: false, interests: t.interests, road: false, stepFree: t.stepFree, assumptions: [], questions: [], unsupported: [] }
+  if (t) return { intent: 'explore', originId: t.originId, cityIds: [], start: t.start, days: t.days, travelers: t.travelers.filter((x) => x.type === 'adult').length || 1, children: t.travelers.filter((x) => x.type === 'child').length, budget: t.budget, strict: false, interests: t.interests, road: false, stepFree: t.stepFree, excluded: [], unread: [], assumptions: [], questions: [], unsupported: [] }
   let budget = usd(2000)
   try { budget = rounded(convert(budget, s.currency, s.rates)) } catch { /* no rate for this currency: dollars stay dollars */ }
-  return { intent: 'explore', originId: HOME, cityIds: [], start: addDays(new Date().toISOString().slice(0, 10), 75), days: 10, travelers: 1, children: 0, budget, strict: false, interests: [], road: false, stepFree: false, assumptions: [], questions: [], unsupported: [] }
+  return { intent: 'explore', originId: HOME, cityIds: [], start: addDays(new Date().toISOString().slice(0, 10), 75), days: 10, travelers: 1, children: 0, budget, strict: false, interests: [], road: false, stepFree: false, excluded: [], unread: [], assumptions: [], questions: [], unsupported: [] }
 }
 /** Opens Explore with what the traveller had there, or a fresh search. */
 export function browse() { const s = get(), c = s.request ?? defaultRequest(); set({ mode: 'explore', visiting: null, stopId: null, request: c, ...(c.intent === 'explore' && !s.exploring ? { exploring: exploreFrom(c) } : {}) }) }
@@ -203,13 +232,13 @@ export async function searchOffers(force = false) {
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
     const offers = demoFlights(q)
-    set({ offers: { key, loading: false, offers, reports: [{ provider: 'ATLAS service', ok: false, offers: 0, ms: 0, error: 'unavailable' }, { provider: 'ATLAS Demo', ok: true, offers: offers.length, ms: 0 }], at: new Date().toISOString() } })
+    set({ offers: { key, loading: false, offers, reports: [{ provider: 'ATLAS service', ok: false, offers: 0, ms: 0, error: 'unavailable' }, { provider: 'ATLAS estimates', ok: true, offers: offers.length, ms: 0 }], at: new Date().toISOString() } })
   }
 }
 
 // ---------------------------------------------------------------- asking in words
 const line = (role: ChatLine['role'], text: string): ChatLine => ({ id: uid('m'), role, text, tools: [] })
-export const exploreFrom = (c: Constraints): ExploreQuery => ({ originId: c.originId, start: c.start, days: c.days, travelers: c.travelers, children: c.children, budget: c.budget, interests: c.interests, region: c.region, maxFlightHours: c.maxFlightHours, maxStops: c.maxStops, sort: 'match' })
+export const exploreFrom = (c: Constraints): ExploreQuery => ({ originId: c.originId, start: c.start, days: c.days, travelers: c.travelers, children: c.children, budget: c.budget, interests: c.interests, region: c.region, maxFlightHours: c.maxFlightHours, maxStops: c.maxStops, excluded: c.excluded, sort: 'match' })
 
 export async function ask(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
   const s = get()
@@ -218,18 +247,20 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
 /** No model: the deterministic reader handles new trips, exploration and simple edits. */
 function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
   const s = get(), trip = active()
-  const edits = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
-  if (edits) {
+  const read = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
+  if (read) {
     let next = trip, optimize = false
-    try { for (const e of edits) { if (e.command === 'optimizeItinerary') { optimize = true; continue } next = execute(e.command, e.args, { trip: next, saved: [], rates: s.rates, actor: 'agent' }).trip ?? next } } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }); return }
-    if (next !== trip) set({ proposal: { trip: next, changes: diffTrips(trip, next, s.rates), isNew: false }, mode: s.mode === 'explore' ? 'plan' : s.mode })
+    try { for (const e of read.edits) { if (e.command === 'optimizeItinerary') { optimize = true; continue } next = execute(e.command, e.args, { trip: next, saved: [], rates: s.rates, actor: 'agent' }).trip ?? next } } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }); return }
+    if (next !== trip) set({ proposal: { trip: next, changes: diffTrips(trip, next, s.rates), isNew: false, unread: read.unread }, mode: s.mode === 'explore' ? 'plan' : s.mode })
+    else if (read.unread.length) say(t('Not used from your text: {x}', { x: read.unread.join(', ') }), { bad: true })
     if (optimize) set({ mode: 'compare' })
     return
   }
   const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
   // With a trip open, only a clear new request may leave it
   const fresh = c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long')
-  if (trip && !fresh) return s.status?.public ? say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000.', { bad: true }) : say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. To talk freely, connect an AI.', { bad: true, connect: true })
+  if (trip && !fresh && c.unread.length) return say(t('Not understood: {x}. Nothing changed. ATLAS plans {n} cities, all of them in Explore.', { x: c.unread.join(', '), n: cities.length }), { bad: true, connect: !s.status?.public })
+  if (trip && !fresh) return say(t('That was not understood, so nothing changed. Try: {x}.', { x: editIdeas(trip).map((m) => t(...m)).join(', ') }), { bad: true, connect: !s.status?.public })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
@@ -291,6 +322,6 @@ export async function share(trip: Trip) {
 export async function receive() {
   const text = location.hash.match(/^#trip=(.*)$/s)?.[1]
   if (text === undefined) return
-  history.replaceState(null, '', location.pathname + location.search)
+  history.replaceState(history.state, '', location.pathname + location.search)
   try { await named; const trip = renamed(await fromLink(text)); set({ mode: 'explore', request: null, exploring: null, visiting: null, stopId: null, proposal: { trip, changes: [], isNew: true, shared: true } }) } catch (e) { say((e as Error).message, { bad: true }) }
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { diffTrips } from '../../domain/commands.ts'
 import { metrics, optimizeTrip, type OptimizeReport, type Weights } from '../../domain/optimize.ts'
+import { invented } from '../../domain/providers.ts'
 import { span } from '../../domain/time.ts'
 import { conflicts, fitNights } from '../../domain/trip.ts'
 import { budget } from '../../domain/budget.ts'
@@ -33,6 +34,7 @@ export function Compare({ trip }: { trip: Trip }) {
   }
   return <div className="panel-body">
     <h2>{t('Compare')}</h2>
+    {(!trip.flight || invented(trip.flight) || trip.stops.some((s) => invented(s.stay))) && <p className="hint"><Tag type="estimated" /> {t('Good for comparing routes and pace. To decide what to buy, look at real prices in Flights and Stays.')}</p>}
     <div className="row"><Button kind="primary" onClick={() => go()}>{t('Find better versions')}</Button><Button disabled={group.length > 4} onClick={() => { duplicate(trip, `${trip.name.replace(/ · [^·]*$/, '')} · ${t('copy')} ${group.length}`) }}>{t('Duplicate this one')}</Button></div>
     <details className="assume"><summary>{t('Set your own priorities')}</summary>{([['cost', 'Lower cost'], ['time', 'Less travel time'], ['comfort', 'More comfort']] as const).map(([k, label]) => <label className="slider" key={k}>{t(label)}: <output>{w[k]}</output><input type="range" min={0} max={5} value={w[k]} onChange={(e) => setW({ ...w, [k]: +e.target.value })} /></label>)}<Button disabled={!w.cost && !w.time && !w.comfort} onClick={() => go(w)}>{t('Optimize with these')}</Button></details>
 
@@ -50,7 +52,6 @@ export function Compare({ trip }: { trip: Trip }) {
         <tr><th scope="row">{t('Risks')}</th>{cols.map(({ x }) => <td key={x.id} className="risk">{conflicts(x).filter((c) => c.severity !== 'info' || c.id === 'self').slice(0, 2).map((c) => <p key={c.id}><Text m={c.msg} /></p>)}</td>)}</tr>
         <tr><th scope="row"><span className="sr">{t('Actions')}</span></th>{cols.map(({ x }) => <td key={x.id}><div className="col">{x.id === trip.id ? <span className="hint">{t('Editing this one')}</span> : <><Button kind="primary" onClick={() => { open(x.id); set({ mode: 'plan' }) }}>{t('Use this one')}</Button>{x.flight && <Button onClick={() => borrow(x, 'flight')}>{t('Mix in its flight')}</Button>}<Button onClick={() => borrow(x, 'stays')}>{t('Mix in its stays')}</Button><Button onClick={() => remove(x.id)}>{t('Delete')}</Button></>}</div></td>)}</tr></tbody></table></div>
     {group.length < 2 && <p className="empty">{t('One scenario so far. Find better versions or duplicate this one, then edit the copy.')}</p>}
-    <p className="hint"><Tag type="demo" /> {t('Totals mix demonstration offers and estimates.')}</p>
 
     <h3>{t('Earlier versions')}</h3>
     <Button onClick={() => { saveVersion(t('Saved by hand')); say('Version saved.') }}>{t('Save a version now')}</Button>

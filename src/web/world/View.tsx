@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { gateway, airports, airportTz, city, findCity, groundLeg, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
 import { greatCircle, type LngLat } from '../../domain/geo.ts'
 import { explore } from '../../domain/planner.ts'
-import { demoStays } from '../../domain/providers.ts'
+import { hasPlace } from '../../domain/providers.ts'
 import { dayItems } from '../../domain/trip.ts'
 import type { FlightOffer, Trip } from '../../domain/types.ts'
 import { t } from '../i18n.ts'
@@ -24,8 +24,8 @@ export function useLayers() {
 
 const SUN: [number, number, number] = [1, 0.7, 0.33], SEA: [number, number, number] = [0.42, 0.76, 0.87]
 export const SCENARIO: { hex: string; rgb: [number, number, number] }[] = [{ hex: '#ffb454', rgb: SUN }, { hex: '#6cc3dd', rgb: SEA }, { hex: '#94c78e', rgb: [0.58, 0.78, 0.56] }, { hex: '#ff8f73', rgb: [1, 0.56, 0.45] }, { hex: '#e9e4d3', rgb: [0.91, 0.89, 0.83] }]
-/** The hotels the Stays panel is showing: real ones when they answered, demonstration ones otherwise. */
-const staysOf = (st: Trip['stops'][number]) => { const h = useAtlas.getState().hotels; return h?.stopId === st.id ? h.list : demoStays(city(st.cityId)) }
+/** The real hotels the Stays panel is showing, or the one already chosen. An estimate has no place on the map. */
+const staysOf = (st: Trip['stops'][number]) => { const h = useAtlas.getState().hotels; return h?.stopId === st.id ? h.list : hasPlace(st.stay) ? [st.stay] : [] }
 export const trackKey = (a: string, b: string, mode: string) => `${a}>${b}:${mode}`
 export const roadKey = (a: string, b: string) => `${a}>${b}`
 
@@ -119,7 +119,7 @@ export function WorldView() {
     for (const st of trip.stops) {
       const on = st.id === s.stopId
       if (on && s.panel === 'stay') staysOf(st).forEach((o, i) => out.stays.push({ at: at(o), props: { id: o.id, label: about(o.nightly), selected: o.id === (s.focusPlace ?? st.stay?.id) || o.id === st.stay?.id, order: i } }))
-      else if (st.stay) out.stays.push({ at: at(st.stay), props: { id: st.stay.id, label: st.stay.name, selected: true, order: 0 } })
+      else if (hasPlace(st.stay)) out.stays.push({ at: at(st.stay), props: { id: st.stay.id, label: st.stay.name, selected: true, order: 0 } })
       const used = new Set(trip.items.map((i) => i.placeId))
       if (on) dayItems(trip, st.id, s.day).forEach((i, n) => { if (i.lat !== undefined && i.lon !== undefined) out.items.push({ at: [i.lon, i.lat], props: { id: i.id, n: String(n + 1), name: i.title, active: i.id === s.focusPlace } }) })
       for (const p of places) if (p.cityId === st.cityId && !used.has(p.id)) out.places.push({ at: at(p), props: { id: p.id, name: p.name } })

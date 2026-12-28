@@ -56,18 +56,18 @@ describe('search coordinator', () => {
     expect(r.reports).toMatchObject([{ provider: 'down', ok: false, error: 'unavailable' }, { provider: 'slow', ok: false, error: 'timeout' }, { provider: 'good', ok: true }])
   })
   test('identical flights collapse to the cheapest; different fare conditions do not', () => {
-    const [a] = demoFlights(Q), cheaper = { ...a, id: 'b', price: { ...a.price, amount: a.price.amount - 100 } }, flexible = { ...a, id: 'c', refundable: !a.refundable }
+    const [a] = demoFlights(Q), cheaper = { ...a, id: 'b', price: { ...a.price, amount: a.price.amount - 100 } }, flexible = { ...a, id: 'c', refundable: true }
     expect(dedupe([a, cheaper, flexible]).map((o) => o.id)).toEqual(['b', 'c'])
   })
   test('expiry is respected', () => { const [o] = demoFlights(Q); expect(expired({ source: { ...o.source, expiresAt: '2020-01-01T00:00:00Z' } })).toBe(true); expect(expired(o)).toBe(false) })
 })
 
-describe('demonstration provider', () => {
+describe('flight estimates', () => {
   test('is repeatable, labelled and physically plausible', () => {
     const a = demoFlights(Q), strip = (l: typeof a) => l.map((o) => ({ ...o, source: 0 }))
     expect(strip(a)).toEqual(strip(demoFlights(Q)))
     for (const o of a) {
-      expect(o.source.dataType).toBe('demo'); expect(o.bookingUrl).toBeUndefined()
+      expect(o.source.dataType).toBe('estimated'); expect(new Set(o.slices.flatMap((s) => s.segments.map((g) => g.carrier)))).toEqual(new Set(['Estimated flight'])); expect(o.selfTransfer).toBe(false); expect(o.bookingUrl).toBeUndefined()
       for (const s of o.slices) { expect(s.minutes).toBe((Date.parse(s.segments.at(-1)!.arrive) - Date.parse(s.segments[0].depart)) / 6e4); s.segments.slice(1).forEach((g, i) => { expect(g.from).toBe(s.segments[i].to); expect(Date.parse(g.depart) - Date.parse(s.segments[i].arrive)).toBeGreaterThanOrEqual(75 * 6e4) }) }
     }
   })

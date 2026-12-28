@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
-import { addDays, diffDays, local, weekday, zonedToUtc } from './time.ts'
+import { diffDays, local, weekday, zonedToUtc } from './time.ts'
 import { Cabin, type City, type FlightOffer, type FlightSlice, type Segment, type Source, type StayOffer } from './types.ts'
-import { airportTz, airports, arriveZone, departZone, places, restaurants } from './world.ts'
+import { airportTz, airports, arriveZone, departZone } from './world.ts'
 
 export const FlightSearch = z.object({
   slices: z.array(z.object({ from: z.string().regex(/^[A-Z]{3}$/), to: z.string().regex(/^[A-Z]{3}$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).min(1).max(6),
@@ -20,7 +20,6 @@ export interface FlightProvider {
   search(q: FlightSearch, signal?: AbortSignal): Promise<FlightOffer[]>
   refreshOffer(offer: FlightOffer, q: FlightSearch, signal?: AbortSignal): Promise<FlightOffer | null>
 }
-export interface StayProvider { name: string; search(q: StaySearch): Promise<StayOffer[]> }
 
 /** Deterministic randomness: the same key always gives the same demonstration data. */
 export function seeded(key: string): () => number {
@@ -29,18 +28,22 @@ export function seeded(key: string): () => number {
   return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
 
-export const demoSource = (): Source => ({ provider: 'ATLAS Demo', retrievedAt: new Date().toISOString(), dataType: 'demo', attribution: 'Synthetic offer generated for demonstration. Not real inventory.' })
+export const demoSource = (): Source => ({ provider: 'ATLAS', retrievedAt: new Date().toISOString(), dataType: 'estimated', attribution: 'Calculated from distance, season and city prices. Not an offer.' })
+/** A stay whose real position is known. Estimates and places typed by hand have none, so nothing may point at one. */
+export const hasPlace = (o: StayOffer | null | undefined): o is StayOffer => !!o && !invented(o) && o.source.dataType !== 'user'
+/** An estimate standing in for a flight or a place nobody has chosen yet. */
+export const invented = (o: { id: string } | null | undefined): boolean => !!o?.id.startsWith('demo-')
 
 // Fictional names on purpose: no real airline is implied.
-const CARRIERS = ['Meridian Demo Air', 'Halcyon Demo Air', 'Solstice Demo Air', 'Tradewind Demo Air', 'Parallel Demo Air']
+const CARRIER = 'Estimated flight'
 const HUBS = ['PTY', 'MIA', 'JFK', 'LAX', 'DFW', 'ATL', 'MEX', 'GRU', 'LIM', 'MAD', 'LHR', 'CDG', 'FRA', 'AMS', 'IST', 'DOH', 'DXB', 'SIN', 'HKG', 'ICN', 'NRT', 'BKK', 'SYD', 'ADD'].filter((h) => airports[h])
 const MAX_NONSTOP_KM = 9800
 const CABIN = { economy: 1, premium: 1.7, business: 3.4, first: 5.5 }
 const blockMinutes = (km: number) => Math.round((km / 860) * 60 + 35)
 export const airKm = (a: string, b: string) => distanceKm(airports[a], airports[b])
 
-type Kind = 'direct' | 'fast' | 'balanced' | 'cheap' | 'self'
-export type SliceOption = { kind: Kind; slice: FlightSlice; cents: number; bags: number; stops: number; overnight: boolean }
+type Kind = 'direct' | 'fast' | 'balanced' | 'cheap'
+export type SliceOption = { kind: Kind; slice: FlightSlice; cents: number; stops: number; overnight: boolean }
 
 const vias = new Map<string, string[][]>()
 /** Up to four plausible connection routings, least detour first. */
@@ -75,11 +78,10 @@ export function demoSlice(from: string, to: string, date: string): SliceOption[]
     const segments: Segment[] = []
     let t = zonedToUtc(date, hour * 60 + Math.floor(rnd() * 12) * 5, airportTz(from)!)
     const begin = t
-    const carrier = CARRIERS[Math.floor(rnd() * CARRIERS.length)]
     let overnight = false
     for (let i = 0; i < stops.length - 1; i++) {
       const arrive = new Date(t.getTime() + blockMinutes(airKm(stops[i], stops[i + 1])) * 6e4)
-      segments.push({ from: stops[i], to: stops[i + 1], carrier: kind === 'self' && i ? CARRIERS[(CARRIERS.indexOf(carrier) + 1) % 5] : carrier, depart: t.toISOString(), arrive: arrive.toISOString() })
+      segments.push({ from: stops[i], to: stops[i + 1], carrier: CARRIER, depart: t.toISOString(), arrive: arrive.toISOString() })
       if (i === stops.length - 2) { t = arrive; break }
       const pause = wait[0] + Math.round((rnd() * (wait[1] - wait[0])) / 5) * 5
       const next = new Date(arrive.getTime() + pause * 6e4)
@@ -87,7 +89,7 @@ export function demoSlice(from: string, to: string, date: string): SliceOption[]
       overnight ||= pause >= 360 && local(arrive, tz).date !== local(next, tz).date
       t = next
     }
-    return { kind, slice: { segments, minutes: Math.round((t.getTime() - begin.getTime()) / 6e4) }, cents: Math.round(base * factor) * 100, bags: kind === 'cheap' || kind === 'self' ? 0 : 1, stops: via.length, overnight }
+    return { kind, slice: { segments, minutes: Math.round((t.getTime() - begin.getTime()) / 6e4) }, cents: Math.round(base * factor) * 100, stops: via.length, overnight }
   }
   const [a, b = a, c = b] = routings(from, to)
   const out: SliceOption[] = []
@@ -97,7 +99,6 @@ export function demoSlice(from: string, to: string, date: string): SliceOption[]
     if (km > 1200) {
       out.push(build('balanced', b, 0.97, 10 + Math.floor(rnd() * 5), [120, 230]))
       out.push(build('cheap', c, 0.84, 15 + Math.floor(rnd() * 5), [260, 620]))
-      out.push(build('self', a, 0.76, 6 + Math.floor(rnd() * 3), [240, 420]))
     }
   }
   if (km <= 1200) out.push(build('cheap', [], 0.82, 5 + Math.floor(rnd() * 2), [0, 0]))
@@ -113,29 +114,23 @@ export function assemble(options: SliceOption[], q: FlightSearch): FlightOffer {
     id: 'demo-' + options.map((o, i) => `${q.slices[i].from}${q.slices[i].to}${q.slices[i].date.replaceAll('-', '')}${o.kind}`).join('-') + `-${q.adults}${q.children}${q.cabin[0]}`,
     slices: options.map((o) => o.slice),
     price: { currency: 'USD', amount: options.reduce((s, o) => s + partyCents(o.cents, q.adults, q.children, q.cabin, options.length), 0) },
-    cabin: q.cabin, bags: Math.min(...options.map((o) => o.bags)), refundable: options.every((o) => o.kind === 'direct' || o.kind === 'fast'),
-    selfTransfer: options.some((o) => o.kind === 'self'), source: demoSource(),
+    cabin: q.cabin, bags: null, refundable: null, selfTransfer: false, source: demoSource(),
   }
 }
 
 export function demoFlights(q: FlightSearch): FlightOffer[] {
   const slices = q.slices.map((s) => demoSlice(s.from, s.to, s.date))
   if (slices.some((s) => !s.length)) return []
-  const order: Kind[] = ['direct', 'fast', 'balanced', 'cheap', 'self']
-  const fallback = (opts: SliceOption[], k: Kind) => opts.find((o) => o.kind === k) ?? (k === 'self' || k === 'cheap' ? opts.find((o) => o.kind === 'cheap') : undefined) ?? opts[0]
+  const order: Kind[] = ['direct', 'fast', 'balanced', 'cheap']
+  const fallback = (opts: SliceOption[], k: Kind) => opts.find((o) => o.kind === k) ?? opts[0]
   const offers = order.filter((k) => slices.some((s) => s.some((o) => o.kind === k))).map((k) => assemble(slices.map((s) => fallback(s, k)), q))
   return [...new Map(offers.map((o) => [o.id, o])).values()]
 }
 
 export const demoFlightProvider: FlightProvider = {
-  name: 'ATLAS Demo', capabilities: () => ({ oneWay: true, roundTrip: true, multiCity: true, maxSlices: 6, booking: false }),
+  name: 'ATLAS estimates', capabilities: () => ({ oneWay: true, roundTrip: true, multiCity: true, maxSlices: 6, booking: false }),
   search: async (q) => demoFlights(q),
   refreshOffer: async (offer, q) => demoFlights(q).find((o) => o.id === offer.id) ?? null,
-}
-
-/** Lowest demonstration fare per departure day, for flexible dates. */
-export function demoFareCalendar(from: string, to: string, start: string, days: number): { date: string; cents: number }[] {
-  return Array.from({ length: days }, (_, i) => addDays(start, i)).map((date) => ({ date, cents: Math.min(...demoSlice(from, to, date).map((o) => o.cents)) })).filter((x) => Number.isFinite(x.cents))
 }
 
 /** Genuinely different fare products stay separate: only identical flights sold with identical conditions collapse. */
@@ -168,31 +163,12 @@ export function rank(offers: FlightOffer[], by: Ranking, party: number): FlightO
   return offers.toSorted((a, b) => f[by](a) - f[by](b))
 }
 
-const STAYS: [StayOffer['kind'], string, number, number, number][] = [
-  ['hostel', 'Lantern Hostel', 0.48, 1, 2], ['guesthouse', 'Cedar Guesthouse', 0.72, 2, 2], ['hotel', 'Compass Rooms', 0.86, 2, 2], ['apartment', 'Atrium Flat', 1.02, 3, 4], ['hotel', 'Meridian House', 1.1, 3, 2],
-  ['guesthouse', 'Garden Court', 0.94, 3, 2], ['apartment', 'Corner Loft', 1.28, 4, 3], ['boutique', 'The Cartographer', 1.62, 4, 2], ['hotel', 'Equinox Hotel', 1.9, 5, 2], ['resort', 'Longitude Resort', 2.4, 5, 3],
-]
-const stayCache = new Map<string, StayOffer[]>()
-/** Fictional properties, placed beside real landmarks so geography and travel times stay meaningful. */
-export function demoStays(c: City): StayOffer[] {
-  const hit = stayCache.get(c.id)
-  if (hit) return hit
-  const rnd = seeded('stay' + c.id)
-  const anchors = [...places.filter((p) => p.cityId === c.id && !['mountain', 'lake', 'waterfall', 'beach'].includes(p.category)), ...restaurants.filter((r) => r.cityId === c.id).slice(0, 6)]
-  const list = STAYS.map(([kind, name, factor, comfort, capacity], i): StayOffer => {
-    const near = anchors.length ? anchors[Math.floor(rnd() * Math.min(anchors.length, 16))] : undefined
-    const at = near ?? c, km = distanceKm(c, at)
-    const nightly = Math.max(12, Math.round(c.nightly * factor * (1.1 - Math.min(0.28, km * 0.03)) * (0.94 + rnd() * 0.12)))
-    return {
-      id: `demo-${c.id}-${i}`, cityId: c.id, name, kind, lat: at.lat + (rnd() - 0.5) * 0.004, lon: at.lon + (rnd() - 0.5) * 0.004, near: near?.name,
-      nightly: usd(nightly), capacity, comfort, mandatoryFees: i === 2 ? null : usd(i % 3 === 0 ? 0 : Math.max(1, Math.round(nightly * 0.04))),
-      privateRoom: true, privateBath: kind !== 'hostel', breakfast: i % 3 === 1, kitchen: kind === 'apartment' || kind === 'hostel', wifi: true, stepFree: i % 2 === 0 && kind !== 'hostel', freeCancellation: i % 4 !== 3, source: demoSource(),
-    }
-  })
-  stayCache.set(c.id, list)
-  return list
-}
-export const demoStayProvider: StayProvider = { name: 'ATLAS Demo', search: async (q) => demoStays(q.city) }
+const STAYS: [kind: StayOffer['kind'], name: string, factor: number, comfort: number, capacity: number][] = [['guesthouse', 'Simple stay', 0.6, 2, 2], ['hotel', 'Comfortable stay', 0.95, 3, 2], ['apartment', 'Apartment', 1.05, 3, 4], ['hotel', 'Upscale stay', 1.5, 5, 2]]
+/** What each level usually costs in a city, taxes included. Not properties: the point is the city centre, until the traveller chooses a real place. */
+export const demoStays = (c: City): StayOffer[] => STAYS.map(([kind, name, factor, comfort, capacity], i) => ({
+  id: `demo-${c.id}-${i}`, cityId: c.id, name, kind, lat: c.lat, lon: c.lon, nightly: usd(Math.max(12, Math.round(c.nightly * factor))), capacity, comfort, mandatoryFees: usd(0),
+  privateRoom: true, privateBath: false, breakfast: false, kitchen: false, wifi: false, stepFree: false, freeCancellation: false, source: demoSource(),
+}))
 
 export const flightDates = (o: FlightOffer) => o.slices.map((s) => {
   const a = s.segments[0], b = s.segments.at(-1)!

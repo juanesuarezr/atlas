@@ -30,6 +30,8 @@ export function searchLinks(place: string, from: string, to: string, adults: num
     sleep: [['Booking.com', `https://www.booking.com/searchresults.html?ss=${q}&checkin=${from}&checkout=${to}&group_adults=${adults}&no_rooms=1`], ['Airbnb', `https://www.airbnb.com/s/${q}/homes?checkin=${from}&checkout=${to}&adults=${adults}`], ['Hostelworld', `https://www.hostelworld.com/st/hostels/?q=${q}`], maps(t('hotels in'))],
   }
 }
+/** Real flight searches of each site for one way, or there and back when `back` is given. */
+export const flightLinks = (a: string, b: string, day: string, back?: string): Links => [['Google Flights', `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${a} to ${b} on ${day}${back ? ` through ${back}` : ''}`)}`], ['Skyscanner', `https://www.skyscanner.com/transport/flights/${a}/${b}/${[day, back].filter(Boolean).map((d) => d!.slice(2).replaceAll('-', '')).join('/')}/`], ['Kayak', `https://www.kayak.com/flights/${a}-${b}/${day}${back ? `/${back}` : ''}`]]
 export const Outside = ({ links, note }: { links: Links; note: string }) => <aside className="outside"><p>{note}</p><div>{links.map(([name, url]) => <a key={name} href={url} target="_blank" rel="noopener noreferrer">{name}<ExternalLink size={13} aria-hidden /></a>)}</div></aside>
 
 function useEvents(cityId: string, from: string, to: string, wanted: boolean) {
@@ -103,7 +105,7 @@ export function Market({ cityId }: { cityId: string }) {
       <ul className="listing">{of('sleep').map(written)}</ul>{of('sleep').length ? note : guide !== undefined && <p className="empty">{t('No recommendations here yet. Use the links above.')}</p>}
     </>}
     {tab === 'move' && <>
-      {a !== b && <Outside note={t('Real flights from {x}', { x: city(draft.originId).name })} links={[['Google Flights', `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${a} to ${b} on ${from}`)}`], ['Skyscanner', `https://www.skyscanner.com/transport/flights/${a}/${b}/${from.slice(2).replaceAll('-', '')}/`], ['Kayak', `https://www.kayak.com/flights/${a}-${b}/${from}`]]} />}
+      {a !== b && <Outside note={t('Real flights from {x}', { x: city(draft.originId).name })} links={flightLinks(a, b, from)} />}
       {before ? <><h3>{t('From {x}', { x: city(before).name })}</h3><Ways from={before} to={cityId} day={from} party={draft.travelers + draft.children} /></> : <p className="empty">{t('Add another city to your route to compare how to get here from it.')}</p>}
     </>}
     <Cart c={draft} update={update} />

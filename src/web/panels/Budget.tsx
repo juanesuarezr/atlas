@@ -1,23 +1,22 @@
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { budget } from '../../domain/budget.ts'
-import { convert, major, rounded, split } from '../../domain/money.ts'
+import { major, split } from '../../domain/money.ts'
+import { invented } from '../../domain/providers.ts'
 import { pickStay, uid } from '../../domain/trip.ts'
-import { EXPENSE_CATEGORIES, type Expense, type Money, type Trip } from '../../domain/types.ts'
+import { EXPENSE_CATEGORIES, type Expense, type Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { num, t } from '../i18n.ts'
 import { patch, run, say, useAtlas } from '../store.ts'
 import { Button, cls, CurrencyOptions, Icon, Stepper, Tag, Text, useMoney } from '../ui.tsx'
 
 export function BudgetView({ trip }: { trip: Trip }) {
-  const rates = useAtlas((s) => s.rates), { show, about, units, cur } = useMoney()
-  const b = useMemo(() => budget(trip, rates), [trip, rates]), over = b.remaining.amount < 0, people = trip.travelers.length
-  // The three figures on top must add up as they are shown, so the difference is taken after rounding
-  const here = (m: Money) => { try { return convert(m, cur, rates) } catch { return m } }, cost = rounded(here(b.total), 3), left = { ...cost, amount: Math.abs(here(trip.budget).amount - cost.amount) }
+  const rates = useAtlas((s) => s.rates), { show, about, units, balance, cur } = useMoney()
+  const b = useMemo(() => budget(trip, rates), [trip, rates]), { cost, left, over } = balance(b, trip.budget), people = trip.travelers.length
   const [form, setForm] = useState({ label: '', amount: '', currency: cur, category: 'other' as Expense['category'], scope: 'shared' as Expense['scope'], every: 'once' as Expense['every'] })
   const top = b.byCategory[0]?.[1].amount ?? 1, used = Math.min(100, (b.total.amount / Math.max(1, trip.budget.amount)) * 100)
   const addExpense = () => { if (!form.label.trim() || !(+form.amount > 0)) return say('Give the expense a name and an amount.', { bad: true }); patch({ expenses: [...trip.expenses, { id: uid('x'), label: form.label.trim(), category: form.category, amount: major(+form.amount, form.currency), scope: form.scope, every: form.every, paid: false }] }); setForm({ ...form, label: '', amount: '' }) }
-  const tier = (n: 1 | 2 | 3) => patch({ stops: trip.stops.map((s) => (s.locked ? s : { ...s, stay: pickStay(trip, s.cityId, n) })) })
+  const tier = (n: 1 | 2 | 3) => patch({ stops: trip.stops.map((s) => (s.locked || (s.stay && !invented(s.stay)) ? s : { ...s, stay: pickStay(trip, s.cityId, n) })) })
   const level = trip.stops.length ? Math.round(trip.stops.reduce((s, x) => s + (x.stay?.comfort ?? 3), 0) / trip.stops.length) : 3
   return <div className="panel-body">
     <h2>{t('Budget')}</h2>
@@ -46,7 +45,7 @@ export function BudgetView({ trip }: { trip: Trip }) {
     <label className="slider">{t('Food allowance')}: <output>{trip.foodLevel}%</output><input type="range" min={50} max={250} step={10} value={trip.foodLevel} onChange={(e) => patch({ foodLevel: +e.target.value })} /></label>
     <label className="slider">{t('Contingency')}: <output>{trip.contingencyPct}%</output><input type="range" min={0} max={25} value={trip.contingencyPct} onChange={(e) => patch({ contingencyPct: +e.target.value })} /></label>
     <label className="check"><input type="checkbox" checked={trip.budgetStrict} onChange={(e) => patch({ budgetStrict: e.target.checked })} />{t('Never exceed the budget')}</label>
-    <p className="hint">{t('Changing dates, days or travellers uses demonstration fares again. For live fares, open Flights and search.')}</p>
+    <p className="hint">{t('Changing dates, days or travellers estimates the flight again. A price you saved yourself stays until you remove it.')}</p>
     </details>
     <details className="more"><summary>{t('Every line')}</summary>
     <ul className="lines">{b.lines.filter((l) => !l.unknown || l.money.amount).map((l) => <li key={l.id}><label className="check"><input type="checkbox" checked={l.paid} disabled={l.id.startsWith('x-')} onChange={() => patch({ paid: l.paid ? trip.paid.filter((x) => x !== l.id) : [...trip.paid, l.id] })} /><span className="sr">{t('Paid')}: </span><span><Text m={l.label} /><small>{t(l.category)}</small></span></label><Tag type={l.dataType} /><b className="mono">{show(l.money, true)}</b>{l.id.startsWith('x-') && <Icon label={t('Remove {x}', { x: l.label[0] })} onClick={() => patch({ expenses: trip.expenses.filter((e) => `x-${e.id}` !== l.id) })}><Trash2 size={14} /></Icon>}</li>)}</ul>

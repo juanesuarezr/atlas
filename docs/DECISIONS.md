@@ -9,7 +9,7 @@
 | 5 | Commands as the only way to change a trip | Buttons, text and the agent obey the same rules and locks | A new edit needs a command |
 | 6 | Agent works on a draft and proposes | The person decides. A wrong tool call costs nothing. | One extra click |
 | 7 | Local storage instead of IndexedDB or SQLite | A trip is tens of kilobytes. Versions are capped at 15 per trip. A full disk shows a warning. | About 5 MB in total |
-| 8 | Synthetic offers come from seeded formulas | Same search, same answer. Tests and the demo use the provider interface that live data uses. | Prices are illustrative only |
+| 8 | Estimates come from seeded formulas | Same search, same answer. They use the provider interface that live data uses, without airline or hotel names, and the app never ranks them as offers. | Prices are illustrative only |
 | 9 | Duffel is the first live flight provider | Self-service access and a test mode. Amadeus closed its self-service portal on 17 July 2026; Skyscanner, Booking.com and Expedia need partner approval. | Live search needs a token |
 | 10 | Valhalla, Open-Meteo and Frankfurter for live data | Open, no key, terms allow this use | Fair-use limits, non-commercial for Open-Meteo |
 | 11 | Unknown hours use a cautious 09:00 to 18:00 window when planning | Keeps museums out of the evening without claiming they are closed | A night venue without hours needs moving by hand |

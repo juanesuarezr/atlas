@@ -11,7 +11,7 @@ const lon = z.number().min(-180).max(180)
 export const Money = z.object({ amount: z.number().int().safe(), currency: z.string().regex(/^[A-Z]{3}$/) })
 export type Money = z.infer<typeof Money>
 
-export const DataType = z.enum(['live', 'cached', 'estimated', 'demo'])
+export const DataType = z.enum(['live', 'cached', 'estimated', 'demo', 'user'])
 export type DataType = z.infer<typeof DataType>
 
 export const Source = z.object({

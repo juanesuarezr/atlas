@@ -1,27 +1,29 @@
 import { Luggage, Lock, LockOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { bestScore, connections, demoFareCalendar, expired, rank, RANKINGS, totalMinutes, type Ranking } from '../../domain/providers.ts'
-import { addDays, diffDays, local, span } from '../../domain/time.ts'
-import { airportOf, flightSearchFor } from '../../domain/trip.ts'
+import { bestScore, connections, expired, invented, rank, RANKINGS, totalMinutes, type Ranking } from '../../domain/providers.ts'
+import { local, span } from '../../domain/time.ts'
+import { airportOf, flightSearchFor, uid } from '../../domain/trip.ts'
 import type { Cabin, FlightOffer, Trip } from '../../domain/types.ts'
 import { airports, airportsNear, arriveZone, city, departZone } from '../../domain/world.ts'
 import { api, commit, patch, run, say, searchOffers, set, useAtlas } from '../store.ts'
 import { date, num, t, time } from '../i18n.ts'
-import { Button, cls, Icon, Refine, safeUrl, SourceNote, Tag, useMoney } from '../ui.tsx'
+import { Button, cls, Icon, OwnPrice, Refine, safeUrl, SourceNote, Tag, useMoney } from '../ui.tsx'
+import { flightLinks, Outside } from './Market.tsx'
 
 const RANK: Record<Ranking, string> = { best: 'Best overall', cheapest: 'Cheapest', fastest: 'Fastest', fewest: 'Fewest connections', departure: 'Best departure time', arrival: 'Best arrival time' }
 
+/** Estimates are never precise to the minute. */
+const rough = (minutes: number) => span(Math.round(minutes / 30) * 30)
+
 export function Flights({ trip }: { trip: Trip }) {
-  const { offers, highlight, rates } = useAtlas(), { show, cur } = useMoney()
-  const [by, setBy] = useState<Ranking>('best'), [stops, setStops] = useState(9), [bag, setBag] = useState(false), [hours, setHours] = useState(99), [noSelf, setNoSelf] = useState(false), [flex, setFlex] = useState(false), [line, setLine] = useState(''), [checking, setChecking] = useState(false)
+  const { offers, highlight, rates } = useAtlas(), { show, about, cur } = useMoney()
+  const [by, setBy] = useState<Ranking>('best'), [stops, setStops] = useState(9), [bag, setBag] = useState(false), [hours, setHours] = useState(99), [noSelf, setNoSelf] = useState(false), [line, setLine] = useState(''), [checking, setChecking] = useState(false)
   const q = useMemo(() => flightSearchFor(trip), [trip]), key = JSON.stringify(q), party = trip.travelers.length
   useEffect(() => { void searchOffers() }, [key])
   const all = offers?.key === key ? offers.offers : []
   // Filters work on the offers already received: they never start another search
   const list = rank(all, by, party).filter((o) => o.slices.every((s) => s.segments.length - 1 <= stops && s.minutes <= hours * 60) && (!bag || (o.bags ?? 0) > 0) && (!noSelf || !o.selfTransfer) && (!line || o.slices.some((s) => s.segments.some((g) => g.carrier === line))))
   const cheapest = all.length ? Math.min(...all.map((o) => o.price.amount)) : 0, fastest = all.length ? Math.min(...all.map(totalMinutes)) : 0
-  const calendar = useMemo(() => (flex && q ? demoFareCalendar(q.slices[0].from, q.slices[0].to, addDays(trip.start, -10), 21) : []), [flex, q, trip.start])
-  const back = useMemo(() => (flex && q?.slices[1] ? demoFareCalendar(q.slices[1].from, q.slices[1].to, addDays(q.slices[1].date, -5), 11).filter((c) => c.date > trip.start) : []), [flex, q, trip.start])
   const lines = [...new Set(all.flatMap((o) => o.slices.flatMap((s) => s.segments.map((g) => g.carrier))))].sort()
   if (!q) return <p className="empty">{t('This route does not need a flight.')}</p>
   const refresh = async () => {
@@ -33,29 +35,49 @@ export function Flights({ trip }: { trip: Trip }) {
       else { const changed = r.offer.price.amount !== trip.flight.price.amount; commit({ ...trip, flight: r.offer }); say(changed ? 'The price changed and your budget was updated.' : 'Still available at the same price.') }
     } catch (e) { say((e as Error).message, { bad: true }) } finally { setChecking(false) }
   }
-  return <>
-    <div className="row spread"><h2>{t('Flights')}</h2>{trip.flight && <span><Icon label={t('Check this price again')} disabled={checking} onClick={refresh}><RefreshCw size={16} className={checking ? 'turn' : ''} /></Icon><Icon label={trip.flightLocked ? t('Unlock the flight') : t('Lock the flight')} aria-pressed={trip.flightLocked} onClick={() => patch({ flightLocked: !trip.flightLocked })}>{trip.flightLocked ? <Lock size={16} /> : <LockOpen size={16} />}</Icon></span>}</div>
+  const settings = <>
+      <label>{t('Cabin')}<select value={trip.cabin} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { cabin: e.target.value as Cabin })}><option value="economy">{t('Economy')}</option><option value="premium">{t('Premium economy')}</option><option value="business">{t('Business')}</option><option value="first">{t('First')}</option></select></label>
+      <label>{t('Trip')}<select value={trip.returnHome ? 'round' : 'one'} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { returnHome: e.target.value === 'round' })}><option value="round">{t('Round trip')}</option><option value="one">{t('One way')}</option></select></label>
+      {[trip.originId, ...new Set([trip.stops[0].cityId, ...(trip.returnHome ? [trip.stops.at(-1)!.cityId] : [])])].map((id) => { const c = city(id), near = airportsNear(c); return near.length > 1 && <label key={id}>{t('Airport in {x}', { x: c.name })}<select value={airportOf(trip, id)} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { airport: { cityId: id, code: e.target.value } })}>{near.map((a) => <option key={a.code} value={a.code}>{a.code}, {a.km} km</option>)}</select></label> })}
+  </>
+  const own = trip.flight?.source.dataType === 'user', failed = offers?.key === key ? offers.reports.filter((r) => !r.ok) : []
+  const head = <>
+    <div className="row spread"><h2>{t('Flights')}</h2>{trip.flight && <span>{!invented(trip.flight) && !own && <Icon label={t('Check this price again')} disabled={checking} onClick={refresh}><RefreshCw size={16} className={checking ? 'turn' : ''} /></Icon>}<Icon label={trip.flightLocked ? t('Unlock the flight') : t('Lock the flight')} aria-pressed={trip.flightLocked} onClick={() => patch({ flightLocked: !trip.flightLocked })}>{trip.flightLocked ? <Lock size={16} /> : <LockOpen size={16} />}</Icon></span>}</div>
     <p className="hint">{q.slices.map((s) => `${s.from} → ${s.to}, ${date(s.date)}`).join('. ')}. {party === 1 ? t('1 traveller') : t('{n} travellers', { n: party })}</p>
-    <Refine active={by !== 'best' || stops < 9 || bag || hours < 99 || noSelf || flex || !!line}>
+  </>
+  if (offers?.loading) return <>{head}<p className="loading" role="status">{t('Searching available flight offers')}</p></>
+  // Without a real provider there is nothing to compare: one honest estimate, the way to real prices, and a place to write the one found
+  if (all.every(invented)) {
+    const [go, back] = q.slices, round = back && back.from === go.to && back.to === go.from
+    return <>
+      {head}
+      <Outside links={flightLinks(go.from, go.to, go.date, round ? back.date : undefined)} note={back && !round ? t('Real prices, {x}', { x: `${go.from} → ${go.to}` }) : t('Real prices for your dates')} />
+      {back && !round && <Outside links={flightLinks(back.from, back.to, back.date)} note={t('Real prices, {x}', { x: `${back.from} → ${back.to}` })} />}
+      {own ? <div className="row spread own-price"><p><strong>{t('Your price: {x}', { x: show(trip.flight!.price) })}</strong></p><Button onClick={() => { patch({ flightLocked: false }); run('requoteFlights') }}>{t('Remove')}</Button></div>
+        : <><h3>{t('Already found it?')}</h3><OwnPrice label={party === 1 ? t('Total price') : t('Total price for all {n}', { n: party })} onSave={(price) => { patch({ flight: { ...(trip.flight ?? all[0]), id: uid('own'), price, bags: null, refundable: null, source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' } }, flightLocked: true }); say('Saved. Your budget now uses this price.') }} /></>}
+      {!own && <><h3>{t('Meanwhile, an estimate')}</h3><p className="hint">{t('Calculated by ATLAS from the distance and the season. Nobody sells these: they only fill the budget and the calendar.')}</p>
+        <ul className="offers estimates">{rank(all, 'fastest', party).map((o) => { const on = trip.flight?.id === o.id, n = Math.max(...o.slices.map((x) => x.segments.length - 1)); return <li key={o.id} className={cls(on && 'on')}><div className="row spread"><span><strong>{n ? t('Up to {n} connections each way', { n }) : t('Nonstop')}</strong><small>{round || !back ? t('about {x} each way', { x: rough(totalMinutes(o) / o.slices.length) }) : o.slices.map((x) => `${x.segments[0].from} → ${x.segments.at(-1)!.to} ${rough(x.minutes)}`).join(', ')}, {t('about {x}', { x: about(o.price) })}</small></span><Button disabled={on || trip.flightLocked} onClick={() => run('selectFlight', { offerId: o.id })}>{on ? t('In your plan') : t('Use')}</Button></div></li> })}</ul>
+        {!all.length && <p className="empty">{t('No provider returned offers for this route.')}</p>}</>}
+      <details className="more"><summary>{t('Cabin, airports and return')}</summary><div className="form">{settings}</div></details>
+      {!!failed.length && <p className="hint">{t('Asked')}: {failed.map((r) => `${r.provider} (${t(`failed: ${r.error}`)})`).join(', ')}</p>}
+    </>
+  }
+  return <>
+    {head}
+    <Refine active={by !== 'best' || stops < 9 || bag || hours < 99 || noSelf || !!line}>
     <div className="form">
       <label>{t('Sort by')}<select value={by} onChange={(e) => setBy(e.target.value as Ranking)}>{RANKINGS.map((r) => <option key={r} value={r}>{t(RANK[r])}</option>)}</select></label>
-      <label>{t('Cabin')}<select value={trip.cabin} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { cabin: e.target.value as Cabin })}><option value="economy">{t('Economy')}</option><option value="premium">{t('Premium economy')}</option><option value="business">{t('Business')}</option><option value="first">{t('First')}</option></select></label>
+      {settings}
       <label>{t('Connections')}<select value={stops} onChange={(e) => setStops(+e.target.value)}><option value={9}>{t('Any')}</option><option value={1}>{t('1 or fewer')}</option><option value={0}>{t('Nonstop only')}</option></select></label>
       <label>{t('Each way under')}<select value={hours} onChange={(e) => setHours(+e.target.value)}><option value={99}>{t('Any duration')}</option>{[12, 18, 24, 30].map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>
       <label>{t('Airline')}<select value={line} onChange={(e) => setLine(e.target.value)}><option value="">{t('Any')}</option>{lines.map((l) => <option key={l}>{l}</option>)}</select></label>
-      <label>{t('Trip')}<select value={trip.returnHome ? 'round' : 'one'} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { returnHome: e.target.value === 'round' })}><option value="round">{t('Round trip')}</option><option value="one">{t('One way')}</option></select></label>
-      {[trip.originId, ...new Set([trip.stops[0].cityId, ...(trip.returnHome ? [trip.stops.at(-1)!.cityId] : [])])].map((id) => { const c = city(id), near = airportsNear(c); return near.length > 1 && <label key={id}>{t('Airport in {x}', { x: c.name })}<select value={airportOf(trip, id)} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { airport: { cityId: id, code: e.target.value } })}>{near.map((a) => <option key={a.code} value={a.code}>{a.code}, {a.km} km</option>)}</select></label> })}
     </div>
-    <div className="row"><label className="check"><input type="checkbox" checked={bag} onChange={(e) => setBag(e.target.checked)} />{t('With a checked bag')}</label><label className="check"><input type="checkbox" checked={noSelf} onChange={(e) => setNoSelf(e.target.checked)} />{t('No self-transfer')}</label><label className="check"><input type="checkbox" checked={flex} onChange={(e) => setFlex(e.target.checked)} />{t('Flexible dates')}</label></div>
-    {flex && <><p className="hint"><Tag type="demo" /> {t('Lowest demonstration fare by day. Picking a day prices the whole trip again.')}</p>
-      <Fares label={t('Leaving')} list={calendar} value={trip.start} disabled={trip.flightLocked} onPick={(start) => run('updateTripConstraints', { start })} />
-      {!!back.length && <Fares label={t('Coming back')} list={back} value={q.slices[1].date} disabled={trip.flightLocked} onPick={(d) => run('updateTripConstraints', { days: diffDays(trip.start, d) + 1 })} />}</>}
+    <div className="row"><label className="check"><input type="checkbox" checked={bag} onChange={(e) => setBag(e.target.checked)} />{t('With a checked bag')}</label><label className="check"><input type="checkbox" checked={noSelf} onChange={(e) => setNoSelf(e.target.checked)} />{t('No self-transfer')}</label></div>
     {by === 'best' && <p className="hint">{t('Best overall adds to the price, per traveller: $18 per travel hour, $45 per connection, $120 for a self-transfer and $35 when no bag is included.')}</p>}
     </Refine>
-    {offers?.loading && <p className="loading" role="status">{t('Searching available flight offers')}</p>}
     {!!offers?.reports.length && <p className="hint">{t('Asked')}: {offers.reports.map((r) => `${r.provider} (${r.ok ? t('{n} offers', { n: r.offers }) : t(`failed: ${r.error}`)})`).join(', ')}</p>}
     {list.some((o) => o.selfTransfer) && <p className="hint">{t('Self-transfer: you change airline on your own. You may have to enter that country, collect your bags and check in again.')}</p>}
-    {!offers?.loading && !list.length && <p className="empty">{all.length ? t('No offer passes these filters.') : t('No provider returned offers for this route.')}</p>}
+    {!list.length && <p className="empty">{all.length ? t('No offer passes these filters.') : t('No provider returned offers for this route.')}</p>}
     <ul className="offers">{list.map((o) => {
       const on = trip.flight?.id === o.id
       return <li key={o.id} className={cls(on && 'on', highlight === o.id && 'hover')} onMouseEnter={() => set({ highlight: o.id })} onMouseLeave={() => set({ highlight: null })}>
@@ -69,11 +91,6 @@ export function Flights({ trip }: { trip: Trip }) {
       </li>
     })}</ul>
   </>
-}
-
-function Fares({ label, list, value, disabled, onPick }: { label: string; list: { date: string; cents: number }[]; value: string; disabled: boolean; onPick: (date: string) => void }) {
-  const { about } = useMoney(), low = Math.min(...list.map((c) => c.cents)), high = Math.max(...list.map((c) => c.cents)), today = new Date().toISOString().slice(0, 10)
-  return <figure className="flex"><figcaption>{label}</figcaption><div>{list.map((c) => { const price = `${date(c.date)}, ${about({ amount: c.cents, currency: 'USD' })}`; return <button type="button" key={c.date} disabled={disabled || c.date < today} aria-pressed={c.date === value} title={price} aria-label={price} onClick={() => onPick(c.date)}><i style={{ height: `${16 + ((c.cents - low) / Math.max(1, high - low)) * 40}px` }} className={c.cents === low ? 'low' : ''} /><small>{+c.date.slice(8)}</small></button> })}</div></figure>
 }
 
 function Slice({ slice }: { slice: FlightOffer['slices'][number] }) {

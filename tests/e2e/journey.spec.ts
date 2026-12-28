@@ -23,21 +23,25 @@ test('the whole journey, from an empty globe to an exported trip', async ({ page
     await button(page, 'Build this trip').click()
     await expect(page.locator('.stops .stop')).toHaveCount(3)
   })
-  await test.step('4. search demo flights', async () => {
+  await test.step('4. flights: an estimate, links to real prices, and the price found there', async () => {
     await tab(page, 'Flights')
-    await expect(page.locator('.offers > li').nth(3)).toBeVisible()
-    await page.getByLabel('Sort by').selectOption('fastest')
-    const before = (await saved(page)).flight.id
-    await button(page, 'Use this flight').first().click()
-    await expect.poll(async () => (await saved(page)).flight.id).not.toBe(before)
-    expect((await saved(page)).flight.source.dataType).toBe('demo')
+    await expect(page.locator('.outside a').first()).toHaveAttribute('href', /^https:/)
+    const before = (await saved(page)).flight
+    expect(before.source.dataType).toBe('estimated')
+    await page.locator('.estimates').getByRole('button', { name: 'Use', exact: true }).first().click()
+    await expect.poll(async () => (await saved(page)).flight.id).not.toBe(before.id)
+    await page.getByLabel('Total price (USD)').fill('1234'); await button(page, 'Save to my trip').click()
+    await expect(page.getByText('Your price: $1,234')).toBeVisible()
+    expect((await saved(page)).flight).toMatchObject({ price: { amount: 123400, currency: 'USD' }, source: { dataType: 'user' } })
   })
-  await test.step('5. compare accommodation', async () => {
+  await test.step('5. stays: a level for the budget, and the place chosen by the traveller', async () => {
     await tab(page, 'Stays')
     await expect(page.getByRole('heading', { name: 'Where should I stay?' })).toBeVisible()
     const before = (await saved(page)).stops[0].stay.id
-    await button(page, 'Stay here').first().click()
+    await page.locator('.estimates').getByRole('button', { name: 'Use', exact: true }).first().click()
     await expect.poll(async () => (await saved(page)).stops[0].stay.id).not.toBe(before)
+    await page.getByLabel('Name of the place').fill('Ryokan Test'); await page.getByLabel('Price per night (USD)').fill('70'); await button(page, 'Save to my trip').click()
+    await expect.poll(async () => (await saved(page)).stops[0].stay.name).toBe('Ryokan Test')
   })
   await test.step('6. select destinations', async () => {
     await tab(page, 'Route')
@@ -180,5 +184,41 @@ test('a locked flight cannot be replaced', async ({ page }) => {
   await japan(page); await tab(page, 'Flights')
   await button(page, 'Lock the flight').click()
   await expect(page.locator('.offers > li').first()).toBeVisible()
-  for (const b of await button(page, 'Use this flight').all()) await expect(b).toBeDisabled()
+  for (const b of await page.locator('.estimates').getByRole('button', { name: 'Use', exact: true }).all()) await expect(b).toBeDisabled()
+})
+
+test('two tabs open at once never lose a trip', async ({ page, context }) => {
+  await page.goto('/'); const other = await context.newPage()
+  await japan(other); const id = (await saved(other)).id
+  await other.close(); await page.reload()
+  await expect(page.locator('.stops .stop')).toHaveCount(3); expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atlas.v1')!).trips.map((t: { id: string }) => t.id))).toEqual([id])
+})
+
+test('Back and Forward move between the screens of ATLAS', async ({ page }) => {
+  await japan(page); const id = (await saved(page)).id
+  await tab(page, 'Flights'); await mode(page, 'Budget'); await expect(page.locator('.total')).toBeVisible()
+  await page.goBack(); await expect(page.getByRole('heading', { name: 'Flights' })).toBeVisible()
+  await page.goForward(); await expect(page.locator('.total')).toBeVisible()
+  // A window closed by its own button does not come back
+  await button(page, 'Settings and connections').click(); await expect(page.locator('dialog')).toBeVisible()
+  await page.goBack(); await expect(page.locator('dialog')).toHaveCount(0); await expect(page.locator('.total')).toBeVisible()
+  await button(page, 'Your trips').click(); await expect(page.locator('dialog')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('dialog')).toHaveCount(0); await page.waitForTimeout(200)
+  await page.goBack(); await expect(page.locator('dialog')).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Flights' })).toBeVisible()
+  await page.goBack(); await expect(page.locator('.stops .stop')).toHaveCount(3)
+  await page.goBack(); await expect(button(page, 'Build this trip')).toBeVisible()
+  await page.goBack(); await expect(page.getByRole('heading', { name: 'Where do you want to go?' })).toBeVisible()
+  expect((await saved(page)).id).toBe(id)
+})
+
+test('Back from a city keeps the plans chosen there', async ({ page }) => {
+  await page.goto('/'); await mode(page, 'Explore')
+  await page.getByRole('searchbox', { name: 'City or country' }).fill('peru'); await page.locator('.cards button', { hasText: 'Lima' }).click()
+  await page.locator('.listing > li .add').first().click(); await page.goBack()
+  await expect(page.locator('.cart')).toContainText('Lima'); await expect(page.locator('.cart')).toContainText('1 plan chosen')
+})
+
+test('the balance of a trip is the same in Budget and in Travel', async ({ page }) => {
+  await japan(page); const left = async () => (await page.locator('dl > div', { hasText: /You have left|Budget left|Over budget by/ }).first().locator('dd').innerText())
+  await mode(page, 'Budget'); const a = await left(); expect(a).toMatch(/\d/)
+  await mode(page, 'Travel'); await expect(page.locator('.agenda li').first()).toBeVisible(); expect(await left()).toBe(a)
 })
