@@ -1,5 +1,6 @@
 import { budget } from './budget.ts'
 import { distanceKm } from './geo.ts'
+import { digits } from './money.ts'
 import { assemble, demoSlice, partyCents, totalMinutes, connections, type SliceOption } from './providers.ts'
 import { addDays, weekday } from './time.ts'
 import { approxHop, conflicts, dayItems, fitNights, flightSearchFor, freeSlot, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
@@ -167,7 +168,7 @@ export function optimizeTrip(trip: Trip, rates: Rates, custom?: Weights): Optimi
 function relaxations(trip: Trip, rates: Rates, floor: number): Relaxation[] {
   const over = floor - trip.budget.amount, out: Relaxation[] = []
   const step = 10 ** Math.max(2, String(trip.budget.amount).length - 2)
-  out.push({ msg: ['Raise the budget by {money}', { money: `${Math.ceil(over / step) * step}` }], command: 'updateTripConstraints', args: { budget: Math.ceil(floor / step) * step } })
+  out.push({ msg: ['Raise the budget by {money}', { money: `${Math.ceil(over / step) * step}` }], command: 'updateTripConstraints', args: { budget: Math.ceil(floor / step) * step / 10 ** digits(trip.budget.currency) } })
   if (trip.stops.length > 1) for (const s of trip.stops) {
     try {
       let t = removeStop(trip, s.id)

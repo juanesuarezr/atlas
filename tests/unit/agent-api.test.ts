@@ -30,7 +30,7 @@ describe('agent', () => {
     expect(r.tools.map((e) => e.ok)).toEqual([false, false, false]); expect(r.proposal).toBeUndefined()
   })
   test('a budget change is spelled out, and the model never reads raw minor units', async () => {
-    const t = plan(), r = await ask(t, { tool: 'updateTripConstraints', args: { budget: 400000 } }, { tool: 'getTripState', args: {} }, { tool: 'searchFlights', args: {} }, 'I propose a larger budget.')
+    const t = plan(), r = await ask(t, { tool: 'updateTripConstraints', args: { budget: 4000 } }, { tool: 'getTripState', args: {} }, { tool: 'searchFlights', args: {} }, 'I propose a larger budget.')
     expect(r.proposal!.changes).toContainEqual(['Budget goes from {money} to {money2}', { money: `${t.budget.amount}`, money2: '400000' }])
     const said = JSON.stringify((r.seen.at(-1) as { role: string }[]).filter((m) => m.role === 'tool'))
     expect(said).not.toMatch(/"amount":|400000/); expect(said).toContain('4000 USD')

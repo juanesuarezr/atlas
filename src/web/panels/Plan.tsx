@@ -72,7 +72,7 @@ function Overview({ trip }: { trip: Trip }) {
       {trip.flight && trip.flight.slices.length > 1 && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{sched.at(-1)?.city.name} → {city(trip.originId).name}, {span(trip.flight.slices.at(-1)!.minutes)}</button></li>}
     </ol>}
     <label className="inline">{t('Add a destination')}<select value="" onChange={(e) => { if (e.target.value) run('addDestination', { cityId: e.target.value }) }}><option value="">{t('Choose a city')}</option>{cities.toSorted((a, b) => a.name.localeCompare(b.name)).filter((c) => c.id !== trip.originId || trip.road).map((c) => <option key={c.id} value={c.id}>{c.name}, {t(countryName(c.cc))}</option>)}</select></label>
-    <div className="row"><Button kind="primary" onClick={() => set({ mode: 'compare' })}>{t('Optimize and compare')}</Button>{trip.flight && <span className="hint">{t('{x} in the air', { x: span(totalMinutes(trip.flight)) })}</span>}</div>
+    <div className="row"><Button kind="primary" onClick={() => set({ mode: 'compare' })}>{t('Optimize and compare')}</Button>{trip.flight && <span className="hint">{t('{x} of flights and connections', { x: span(totalMinutes(trip.flight)) })}</span>}</div>
   </>
 }
 const lockStop = (trip: Trip, id: string) => patch({ stops: trip.stops.map((s) => (s.id === id ? { ...s, locked: !s.locked } : s)) })

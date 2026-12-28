@@ -74,8 +74,7 @@ async function wikidata(lat: number, lon: number, radius: number) {
 } GROUP BY ?i ?iLabel ?iDescription ?c ?links ?img ORDER BY DESC(?links) LIMIT 60`
   const ask = (text: string, attempts: number) => get('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(text), undefined, 2000, attempts)
   const json = JSON.parse(await ask(q, 0).catch(() => ask(dense(lat, lon, radius, 14), 2)).catch(() => ask(dense(lat, lon, radius, 30), 4)))
-  const seen = new Set<string>()
-  return json.results.bindings.flatMap((b: any) => {
+  const seen = new Set<string>(), read = (rows: any[]) => rows.flatMap((b: any) => {
     const qid = b.i.value.split('/').pop()
     if (seen.has(qid) || /^Q\d+$/.test(b.iLabel.value)) return []
     seen.add(qid)
@@ -84,7 +83,11 @@ async function wikidata(lat: number, lon: number, radius: number) {
     const [x, y] = b.c.value.slice(6, -1).split(' ').map(Number)
     if (/university|school|hospital|station|airport|embassy|stadium|cemetery|company|district|prison|railway/i.test(`${b.iLabel.value} ${b.iDescription?.value ?? ''}`)) return []
     return [{ id: qid, name: b.iLabel.value, description: b.iDescription?.value ?? '', category: cls[1], visitMinutes: cls[2], lat: round(y), lon: round(x), rank: Number(b.links.value), img: b.img?.value as string | undefined }]
-  }).slice(0, 24)
+  })
+  const famous = read(json.results.bindings)
+  // Cities with few world-famous places get their locally known ones too
+  const more = famous.length < 15 ? read(JSON.parse(await ask(dense(lat, lon, radius, 2), 3).catch(() => '{"results":{"bindings":[]}}')).results.bindings) : []
+  return [...famous, ...more].slice(0, 24)
 }
 
 const overpass = async (ql: string) => JSON.parse(await get('https://overpass-api.de/api/interpreter', 'data=' + encodeURIComponent(ql), 6000)).elements as any[]
@@ -103,7 +106,7 @@ async function images(places: any[]) {
     delete p.img
     const license = m?.extmetadata?.LicenseShortName?.value ?? ''
     if (!m || !/^(CC BY|CC0|Public domain|CC-BY)/i.test(license)) continue
-    p.image = { url: m.thumburl, page: m.descriptionurl, license, artist: (m.extmetadata.Artist?.value ?? 'Unknown').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) }
+    p.image = { url: m.thumburl.split('?')[0], page: m.descriptionurl, license, artist: (m.extmetadata.Artist?.value ?? 'Unknown').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) }
   }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { budget } from '../../src/domain/budget.ts'
+import { execute } from '../../src/domain/commands.ts'
 import { distanceKm } from '../../src/domain/geo.ts'
 import { optimizeDay, optimizeTrip, orderDay, pareto, planStop, routeFrontier, scoreStays, settle } from '../../src/domain/optimize.ts'
 import { demoSlice, demoStays, partyCents, seeded } from '../../src/domain/providers.ts'
@@ -59,7 +60,7 @@ describe('route optimizer', () => {
     const t: Trip = { ...plan(), budget: { amount: 90000, currency: 'USD' }, budgetStrict: true }, r = optimizeTrip(t, rates)
     expect(r.status).toBe('infeasible'); expect(r.alternatives).toEqual([]); expect(r.reason).toBeDefined()
     const raise = r.relax.find((x) => x.command === 'updateTripConstraints' && 'budget' in x.args)!
-    expect(optimizeTrip({ ...t, budget: { amount: raise.args.budget as number, currency: 'USD' } }, rates).status).toBe('optimal')
+    expect(optimizeTrip(execute('updateTripConstraints', raise.args, { trip: t, saved: [], rates, actor: 'user' }).trip!, rates).status).toBe('optimal')
   })
   test('a strict budget filters every alternative', () => {
     for (const a of optimizeTrip({ ...plan(), budgetStrict: true }, rates).alternatives) expect(a.metrics.total).toBeLessThanOrEqual(350000)

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { dedupe, demoFlights, expired, rank, type FlightProvider } from '../../src/domain/providers.ts'
 import { clearCache, recent } from '../../src/server/net.ts'
 import { duffel, minor, normalize } from '../../src/server/duffel.ts'
-import { decodePolyline, forecast, rates as liveRates, route } from '../../src/server/open.ts'
+import { decodePolyline, forecast, matrix, rates as liveRates, route } from '../../src/server/open.ts'
 import { registry, searchFlights } from '../../src/server/registry.ts'
 
 const Q = { slices: [{ from: 'BOG', to: 'HND', date: '2027-03-12' }, { from: 'KIX', to: 'BOG', date: '2027-03-26' }], adults: 1, children: 0, cabin: 'economy' as const }
@@ -88,6 +88,12 @@ describe('open services', () => {
     const f = answer({ daily: { time: ['2027-01-01'], temperature_2m_max: [9], temperature_2m_min: [1], precipitation_probability_max: [null], weather_code: [3] } }); vi.stubGlobal('fetch', f)
     const [a, b] = await Promise.all([forecast(1, 2), forecast(1, 2)]); await forecast(1, 2)
     expect(f).toHaveBeenCalledTimes(1); expect(a.days[0]).toEqual({ date: '2027-01-01', hi: 9, lo: 1, rain: null, code: 3 }); expect(b.source.dataType).toBe('live')
+  })
+  test('a large walking matrix is split into requests the public server accepts, in order', async () => {
+    const sizes: number[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_: string, init: RequestInit) => { const b = JSON.parse(init.body as string) as { sources: { lat: number }[]; targets: unknown[] }; sizes.push(b.sources.length * b.targets.length); return Response.json({ sources_to_targets: b.sources.map((s) => b.targets.map(() => ({ time: s.lat * 60 }))) }) }))
+    const r = await matrix({ from: Array.from({ length: 12 }, (_, lat) => ({ lat, lon: 0 })), to: Array.from({ length: 24 }, () => ({ lat: 1, lon: 1 })), mode: 'pedestrian' })
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100); expect(r.minutes.map((x) => x[0])).toEqual(Array.from({ length: 12 }, (_, i) => i)); expect(r.minutes[0].length).toBe(24)
   })
   test('malformed answers are errors, not empty results', async () => {
     vi.stubGlobal('fetch', answer({})); expect(await kind(forecast(3, 4))).toBe('bad-response'); expect(await kind(liveRates())).toBe('bad-response'); expect(await kind(route({ points: [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], mode: 'auto', avoidTolls: false, avoidFerries: false, profile: false }))).toBe('bad-response')

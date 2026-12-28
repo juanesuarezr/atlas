@@ -1,0 +1,45 @@
+# Provider status
+
+Checked on 27 December 2026. The same list, with live state, is in the app under Settings and connections. A provider shows as connected only after it has answered in the current session.
+
+## Working now, no key
+
+| Provider | Used for | Verified | Terms |
+| --- | --- | --- | --- |
+| [Valhalla, FOSSGIS server](https://valhalla.openstreetmap.de) | Walking and road routes, travel-time matrix, walking areas, elevation | Real answers in the app | Fair use, OpenStreetMap ODbL |
+| [Open-Meteo](https://open-meteo.com/en/docs) | 14-day forecast, 2023 to 2025 climate averages | Real answers in the app | CC BY 4.0, non-commercial, 10,000 calls a day |
+| [Frankfurter](https://frankfurter.dev) | Reference exchange rates | Real answers in the app | Fair use. Not the rate a card issuer charges |
+| ATLAS Demo | Synthetic flights and stays | Always on | Never real inventory |
+
+## Ready, needs your key
+
+| Provider | Variable | State |
+| --- | --- | --- |
+| [Duffel](https://duffel.com/docs/api/v2/offer-requests/create-offer-request) (flights) | `DUFFEL_ACCESS_TOKEN` | Adapter written from the official documentation and tested with recorded-shape responses. **Not tested against Duffel**, since no token was available. The documentation does not state it plainly, so the adapter assumes `departing_at` is local airport time. |
+| Anthropic, OpenAI, Google (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Not tested against these services. The agent was tested with a scripted model and with a real local model. |
+| Any OpenAI-style server (agent) | `ATLAS_AI_PROVIDER=compatible`, `ATLAS_AI_BASE_URL`, `ATLAS_AI_MODEL` | Tested with Ollama and `qwen2.5:3b` |
+
+Default models can be changed with `ATLAS_AI_MODEL`. Keys belong in `.env`, never in code.
+
+## Needs commercial approval, not integrated
+
+| Provider | Requirement |
+| --- | --- |
+| [Skyscanner Travel API](https://skyscannerpartnersupport.zendesk.com/hc/en-us/articles/10881149122717-What-is-the-acceptance-criteria-for-the-Travel-API) | Partner review, established business with large traffic |
+| Amadeus Enterprise | [Self-service closed on 17 July 2026](https://www.phocuswire.com/amadeus-shut-down-self-service-apis-portal-developers). Contract only |
+| [Booking.com Demand API](https://developers.booking.com/demand/docs/getting-started/prerequisites) | Managed Affiliate Partner |
+| [Expedia Rapid](https://developers.expediagroup.com/docs/products/rapid/setup/getting-started) | Partner approval and site review |
+| [Hotelbeds](https://developer.hotelbeds.com/documentation) | Evaluation key with 50 requests a day, then agreement and certification |
+
+No timetable, toll, charger, review or event source is connected. ATLAS says so where it matters.
+
+## Adding a flight provider
+
+1. Write an adapter with the `FlightProvider` interface in `src/domain/providers.ts`: `search` and `refreshOffer`. `src/server/duffel.ts` is the example.
+2. Use the request helper in `src/server/net.ts` for timeouts, retries, error kinds and the log.
+3. Return times in UTC, prices in minor units, `null` for anything the provider does not say, and `source` with `dataType: 'live'` and the expiry.
+4. Add it to `flightProviders()` and `registry()` in `src/server/registry.ts`, and its variable to `.env.example`.
+5. Test failure, rate limit, partial data and expiry, as in `tests/unit/providers.test.ts`.
+6. Read its caching, attribution and redistribution terms first.
+
+Live stays: the `StayProvider` interface and the normalized `StayOffer` exist, and only the demonstration provider implements them. A live one also needs an API route like `/api/flights`, because the Stays panel reads the demonstration offers directly today.

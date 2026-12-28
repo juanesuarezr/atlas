@@ -24,6 +24,7 @@ describe('reading a request', () => {
     expect(parseRequest('Madrid for 2 people in May, 10 days, €2,000', NOW)).toMatchObject({ start: '2027-05-10', travelers: 2, budget: { amount: 200000, currency: 'EUR' } })
     expect(parseRequest(EXAMPLES[3].prompt, NOW)).toMatchObject({ road: true, originId: 'zurich' })
     expect(parseRequest('Lima to Madrid and Rome, 12 days', NOW)).toMatchObject({ originId: 'lima', cityIds: ['madrid', 'rome'] })
+    expect(parseRequest('Bogotá to Japan, 15 days, Tokyo and Kyoto', NOW)).toMatchObject({ originId: 'bogota', cityIds: ['tokyo', 'kyoto'] })
     expect(parseRequest('I may go to Rome for a week', NOW).days).toBe(7)
   })
   test('unsupported wishes are stated instead of ignored', () => expect(parseRequest('Formula 1 weekend in Milan', NOW).unsupported.length).toBe(1))

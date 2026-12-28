@@ -175,7 +175,7 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
     return
   }
   const c = parseRequest(text, new Date(), trip?.originId)
-  if (c.intent === 'explore') set({ mode: 'explore', request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|calido|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
+  if (c.intent === 'explore') set({ mode: 'explore', request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', request: c, exploring: null })
 }
 export function build(c: Constraints) {
@@ -186,7 +186,7 @@ let talking: AbortController | undefined
 export const stopAgent = () => talking?.abort()
 async function askAgent(text: string) {
   const s = get(), trip = active(), answer = line('assistant', '')
-  const history = s.chat.filter((m) => m.text).slice(-10).map(({ role, text }) => ({ role, text }))
+  const history = s.chat.filter((m) => m.text).slice(-10).map(({ role, text }) => ({ role, text: text.slice(0, 4000) }))
   set({ chat: [...s.chat, line('user', text), answer], thinking: true, proposal: null })
   const update = (f: (l: ChatLine) => ChatLine) => set((x) => ({ chat: x.chat.map((l) => (l.id === answer.id ? f(l) : l)) }))
   talking = new AbortController()

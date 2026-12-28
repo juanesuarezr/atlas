@@ -1,12 +1,18 @@
 import { ArrowUp, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXAMPLES } from '../domain/planner.ts'
-import { t } from './i18n.ts'
+import { city } from '../domain/world.ts'
+import type { Msg, Trip } from '../domain/types.ts'
+import { format } from '../domain/money.ts'
+import { moneyLocale, t } from './i18n.ts'
 import { approve, ask, set, stopAgent, useAtlas, useTrip } from './store.ts'
 import { Button, cls, Text } from './ui.tsx'
 
 const IDEAS = ['I want to travel from Bogotá to Japan for 15 days with a budget of $3,500. I want to visit Tokyo, Kyoto and Osaka, eat incredible food and experience Japanese culture.', 'Find warm destinations with beaches under $1,800', 'Plan a romantic trip to Italy for 10 days with $5,000', 'Find me the cheapest destinations from Bogotá in February']
 const TOOL: Record<string, string> = { searchFlights: 'Searching available flight offers', searchAccommodation: 'Comparing accommodation costs', calculateTravelTime: 'Calculating travel times', searchDestinations: 'Evaluating destination alternatives', checkScheduleConflicts: 'Checking itinerary constraints', optimizeItinerary: 'Optimizing route order', getTripState: 'Reading your trip', getTripBudget: 'Reading your budget' }
+
+/** What a new trip really contains, read from the trip and not from what the model says about it. */
+const summary = (x: Trip): Msg[] => [[x.stops.map((s) => city(s.cityId).name).join(' → ')], ['Dates: {start}, {n} days', { start: x.start, n: x.days }], [x.travelers.length === 1 ? '1 traveller' : '{n} travellers', { n: x.travelers.length }], ['Budget of {x}', { x: format(x.budget, moneyLocale()) }]]
 
 export function Ask({ welcome }: { welcome: boolean }) {
   const { chat, thinking, proposal, status } = useAtlas(), trip = useTrip(), [text, setText] = useState(''), [open, setOpen] = useState(true), log = useRef<HTMLDivElement>(null)
@@ -14,7 +20,7 @@ export function Ask({ welcome }: { welcome: boolean }) {
   useEffect(() => { log.current?.scrollTo({ top: 1e6 }) }, [chat])
   return <section className={cls('ask-bar', welcome && 'welcome')} aria-label={t('Ask ATLAS')}>
     {welcome && <h1>{t('Where do you want to go?')}</h1>}
-    {proposal && <div className="proposal" role="status"><strong>{proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? proposal.trip.stops.length ? [[proposal.trip.name] as [string]] : [] : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul><div className="row"><Button kind="primary" onClick={approve}>{t('Apply')}</Button><Button onClick={() => set({ proposal: null })}>{t('Discard')}</Button></div></div>}
+    {proposal && <div className="proposal" role="status"><strong>{proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? summary(proposal.trip) : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul><div className="row"><Button kind="primary" onClick={approve}>{t('Apply')}</Button><Button onClick={() => set({ proposal: null })}>{t('Discard')}</Button></div></div>}
     {open && !!chat.length && <div className="chat" ref={log} aria-live="polite">{chat.slice(-8).map((m) => <div key={m.id} className={m.role}>{m.role === 'user' ? <p>{m.text}</p> : <>{!!m.tools.length && <ul>{m.tools.map((x, i) => <li key={i} className={cls(!x.ok && 'bad')}>{t(TOOL[x.name] ?? x.name)}{x.error && `: ${x.error}`}</li>)}</ul>}{m.text ? <p>{t(m.text)}</p> : <p className="loading">{t('Working')}</p>}</>}</div>)}<Button className="close" onClick={() => setOpen(false)}>{t('Hide')}</Button></div>}
     <form onSubmit={(e) => { e.preventDefault(); send(text) }}>
       <label className="sr" htmlFor="ask">{t('Describe a trip or a change')}</label>

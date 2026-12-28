@@ -37,9 +37,14 @@ export async function route(q: z.infer<typeof RouteQuery>) {
   return { legs, elevation, source: live('Valhalla', 'https://valhalla.openstreetmap.de', OSM) }
 }
 export async function matrix(q: z.infer<typeof MatrixQuery>) {
-  const r = await call<any>(`${VALHALLA}/sources_to_targets`, { provider: 'Valhalla', op: `matrix ${q.mode}`, ttlMs: 24 * HOUR, timeoutMs: 20_000, init: post({ sources: q.from, targets: q.to, costing: q.mode }) })
-  if (!Array.isArray(r.sources_to_targets)) throw new ProviderError('Valhalla', 'bad-response', 'No matrix was returned')
-  return { minutes: r.sources_to_targets.map((row: any[]) => row.map((x) => (x.time == null ? null : Math.round(x.time / 60)))) as (number | null)[][], source: live('Valhalla', 'https://valhalla.openstreetmap.de', OSM) }
+  // The public server answers at most 100 pairs per request
+  const rows: any[][] = [], step = Math.floor(100 / q.to.length)
+  for (let i = 0; i < q.from.length; i += step) {
+    const r = await call<any>(`${VALHALLA}/sources_to_targets`, { provider: 'Valhalla', op: `matrix ${q.mode}`, ttlMs: 24 * HOUR, timeoutMs: 20_000, init: post({ sources: q.from.slice(i, i + step), targets: q.to, costing: q.mode }) })
+    if (!Array.isArray(r.sources_to_targets)) throw new ProviderError('Valhalla', 'bad-response', 'No matrix was returned')
+    rows.push(...r.sources_to_targets)
+  }
+  return { minutes: rows.map((row: any[]) => row.map((x) => (x.time == null ? null : Math.round(x.time / 60)))) as (number | null)[][], source: live('Valhalla', 'https://valhalla.openstreetmap.de', OSM) }
 }
 export async function isochrone(q: z.infer<typeof IsochroneQuery>) {
   const geojson = await call<any>(`${VALHALLA}/isochrone`, { provider: 'Valhalla', op: 'isochrone', ttlMs: 24 * HOUR, timeoutMs: 20_000, init: post({ locations: [q.at], costing: 'pedestrian', polygons: true, contours: q.minutes.map((time) => ({ time })) }) })
