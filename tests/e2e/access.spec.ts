@@ -14,7 +14,7 @@ test('no automatic accessibility failures on any screen', async ({ page }) => {
   await japan(page); await audit(page, 'route'); await page.locator('.stop-name').first().click(); await audit(page, 'route, open stop')
   for (const x of ['Flights', 'Stays', 'Days', 'Prepare']) { await tab(page, x); await page.waitForTimeout(600); await audit(page, x) }
   await mode(page, 'Compare'); await button(page, 'Find better versions').click(); await button(page, 'Keep as a scenario').first().click(); await audit(page, 'compare')
-  await mode(page, 'Budget'); await audit(page, 'budget'); await mode(page, 'Travel'); await audit(page, 'travel')
+  await mode(page, 'Budget'); await audit(page, 'budget'); for (const x of await page.locator('.more > summary').all()) await x.click(); await audit(page, 'budget, everything open'); await mode(page, 'Travel'); await audit(page, 'travel')
   await button(page, 'Settings and connections').click(); await page.waitForTimeout(500); await audit(page, 'settings'); await page.keyboard.press('Escape')
   await button(page, 'Your trips').click(); await audit(page, 'trips'); await page.keyboard.press('Escape')
   await button(page, 'Map layers').click(); await audit(page, 'layers')

@@ -67,6 +67,7 @@ const es: Record<string, string> = {
   'City or country': 'Ciudad o país',
   'That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. Free conversation needs the AI agent.': 'No entendí eso, así que no cambié nada. Prueba: agrega Nápoles, 3 personas, 4 noches en Roma, presupuesto 15 millones. Para conversar libremente hace falta conectar la IA.',
   'Remove it': 'Quitarla', '1 thing to adjust': '1 cosa por ajustar', '{n} things to adjust': '{n} cosas por ajustar', 'Fix it for me': 'Arreglar todo', 'Flight from {x}': 'Vuelo desde {x}', 'Flight back to {x}': 'Vuelo de regreso a {x}', 'about {x}': 'unas {x}', '{x} a night': '{x} por noche', 'Locked': 'Fijado', '{n} did not fit. Remove them or give that city another night.': '{n} no cupieron. Quítalas o dale otra noche a esa ciudad.', 'Remove what does not fit': 'Quitar las que no caben', Removed: 'Quitadas', 'All set': 'Listo, todo ajustado',
+  'Your budget': 'Tu presupuesto', 'The trip costs about': 'El viaje cuesta unos', 'You have left': 'Te quedan', 'Over budget by': 'Te pasas por', '{x} per person': '{x} por persona', '{x} a day': '{x} al día', '{x} already paid': '{x} ya pagados',
   // marketplace, routes and transport
   'Usually {a}° / {b}° in {m}, about {n} wet days': 'En {m} suele estar a {a}° / {b}°, con unos {n} días de lluvia', 'Activities recommended by travellers': 'Actividades recomendadas por viajeros',
   '{x}, {n} days': '{x}, {n} días',
