@@ -7,6 +7,6 @@ export default defineConfig({
   plugins: [react()],
   server: { port: 3000, host: '127.0.0.1', proxy },
   preview: { port: 3000, host: '127.0.0.1', proxy, headers: { 'content-security-policy': csp, 'referrer-policy': 'strict-origin-when-cross-origin', 'x-content-type-options': 'nosniff' } },
-  build: { target: 'es2023', chunkSizeWarningLimit: 1200, rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'maplibre', test: /maplibre-gl/ }, { name: 'data', test: /\/data\/.*\.json/ }, { name: 'react', test: /node_modules\/(react|react-dom|scheduler)\// }] } } } },
+  build: { target: 'es2023', chunkSizeWarningLimit: 1200, rolldownOptions: { input: ['index.html', 'privacy.html'], output: { codeSplitting: { groups: [{ name: 'maplibre', test: /maplibre-gl/ }, { name: 'data', test: /\/data\/.*\.json/ }, { name: 'react', test: /node_modules\/(react|react-dom|scheduler)\// }] } } } },
   test: { include: ['tests/unit/**/*.test.ts'], environment: 'node' },
 })

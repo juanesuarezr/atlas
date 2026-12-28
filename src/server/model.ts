@@ -4,6 +4,7 @@ import { createOpenAI } from '@ai-sdk/openai'
 import { generateText, type LanguageModel } from 'ai'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { localState, type LocalAI } from './local.ts'
+import { aiDaily, publicSite } from './site.ts'
 
 const DEFAULTS = { anthropic: 'claude-opus-5-6', openai: 'gpt-6.2-sol', google: 'gemini-3.6-flash', compatible: '' }
 const LABEL = { anthropic: 'Claude', openai: 'ChatGPT', google: 'Gemini', compatible: 'your own server', 'claude-code': 'Claude', codex: 'ChatGPT' }
@@ -11,6 +12,7 @@ const KEY = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 
 type Provider = keyof typeof DEFAULTS
 
 function choice(env: NodeJS.ProcessEnv): { provider: Provider; model: string } | null {
+  if (publicSite(env) && !aiDaily(env)) return null
   const provider = (env.ATLAS_AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'anthropic' : env.OPENAI_API_KEY ? 'openai' : env.GOOGLE_GENERATIVE_AI_API_KEY ? 'google' : env.ATLAS_AI_BASE_URL ? 'compatible' : '')) as Provider
   if (!Object.hasOwn(DEFAULTS, provider)) return null
   const ready = { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY, google: env.GOOGLE_GENERATIVE_AI_API_KEY, compatible: env.ATLAS_AI_BASE_URL && env.ATLAS_AI_MODEL }[provider]
@@ -30,7 +32,8 @@ export const orSpare = (first: string, waitMs = 20_000, get: typeof fetch = fetc
   busyUntil = Date.now() + 600_000
   return spare()
 }
-export const localAI = (env = process.env): LocalAI | null => (env.ATLAS_AI_PROVIDER === 'claude-code' || env.ATLAS_AI_PROVIDER === 'codex' ? env.ATLAS_AI_PROVIDER : null)
+/** The owner's own Claude or ChatGPT plan is for the owner, never for the visitors of a public site. */
+export const localAI = (env = process.env): LocalAI | null => (!publicSite(env) && (env.ATLAS_AI_PROVIDER === 'claude-code' || env.ATLAS_AI_PROVIDER === 'codex') ? env.ATLAS_AI_PROVIDER : null)
 
 export function aiStatus(env = process.env): { ready: boolean; name: string; detail: string; provider?: Provider | LocalAI; label?: string } {
   const local = localAI(env), c = choice(env)

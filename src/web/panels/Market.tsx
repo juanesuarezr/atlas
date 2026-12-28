@@ -85,7 +85,7 @@ export function Market({ cityId }: { cityId: string }) {
       <Outside links={links.tours} note={t('Compare the best rated agencies and tours')} />
       {rated?.connected && <><h3>{t('Rated by travellers on Viator')}</h3><ul className="listing">{rated.tours.map((x) => <Card key={x.id} title={x.title} image={x.image} text={x.text} rating={x.rating} reviews={x.reviews} price={x.price && t('From {x}', { x: show(x.price) })} meta={[x.minutes && span(x.minutes), x.freeCancellation && t('Free cancellation')].filter(Boolean).join(', ')} url={x.url} site on={has(x.title)} onAdd={() => choose({ cityId, title: x.title.slice(0, 160), url: x.url, minutes: Math.min(1440, x.minutes ?? 180), category: 'custom', cost: x.price })} />)}</ul></>}
       {rated?.error && <p className="hint">{t('Rated tours could not be loaded.')}</p>}
-      {rated && !rated.connected && !rated.error && status && <p className="hint">{t('Ratings and prices appear here once Viator is connected.')} <button type="button" className="link" onClick={() => set({ settings: true })}>{t('Connections')}</button></p>}
+      {rated && !rated.connected && !rated.error && status && !status.public && <p className="hint">{t('Ratings and prices appear here once Viator is connected.')} <button type="button" className="link" onClick={() => set({ settings: true })}>{t('Connections')}</button></p>}
       {!!tours.length && <h3>{guided.length ? t('Tours and operators recommended by travellers') : t('Activities recommended by travellers')}</h3>}
       <ul className="listing">{tours.map(written)}</ul>{!!tours.length && note}
     </>}

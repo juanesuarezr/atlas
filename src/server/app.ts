@@ -19,6 +19,7 @@ import { departures, TransitQuery } from './transit.ts'
 import { tours } from './viator.ts'
 import { realPrices, trivago } from './real.ts'
 import { flightProviders, registry, searchFlights } from './registry.ts'
+import { aiDaily, limiter, publicSite, visitor } from './site.ts'
 
 const AgentBody = z.object({ message: z.string().min(1).max(2000), history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(20), trip: Trip.nullable(), saved: z.array(Trip).max(12), view: z.string().max(20), language: z.enum(['en', 'es']) })
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
@@ -26,19 +27,16 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 export function createApp(options: { model?: () => LanguageModel | null } = {}) {
   const app = new Hono()
   const getModel = options.model ?? (() => model())
-  const hits: number[] = []
+  const site = publicSite(), minute = limiter(120, 60_000), mine = limiter(20, 86_400_000), everyone = limiter(aiDaily(), 86_400_000)
 
   app.use('/api/*', async (c, next) => {
-    // Local-only API: refuse other hosts (DNS rebinding) and other origins (a website calling into localhost)
+    // Refuse other hosts (DNS rebinding) and other origins (another website calling in). Without a public address, only this computer is let in
     const host = c.req.header('host') ?? '', origin = c.req.header('origin')
-    if (!LOCAL.test(host) || (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))) return c.json({ error: 'forbidden' }, 403)
+    if (site ? host !== site.host || (origin && origin !== site.origin) : !LOCAL.test(host) || (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))) return c.json({ error: 'forbidden' }, 403)
     if (c.req.method === 'POST') {
       if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: 'json-only' }, 415)
-      const now = Date.now()
-      while (hits.length && hits[0] < now - 60_000) hits.shift()
-      if (hits.length >= 120) return c.json({ error: 'rate-limit' }, 429)
-      hits.push(now)
     }
+    if ((site || c.req.method === 'POST') && !minute(site ? visitor(c) : 'local')) return c.json({ error: 'rate-limit', message: 'Too many requests. Wait a minute and try again.' }, 429)
     await next()
     c.header('cache-control', 'no-store'); c.header('x-content-type-options', 'nosniff')
   })
@@ -52,7 +50,8 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
     return c.json({ error: 'unexpected' }, 500)
   })
 
-  app.get('/api/status', (c) => c.json({ version: '0.2.0', ai: aiStatus(), providers: registry(), requests: recent(), cache: cacheStats() }))
+  // The keys, the log and the settings are the owner's business, so a public site does not list them
+  app.get('/api/status', (c) => { const ai = aiStatus(), version = '0.2.0'; return c.json(site ? { version, public: true, ai: { ...ai, detail: '' }, providers: [], requests: [], cache: { entries: 0, pending: 0 } } : { version, public: false, ai, providers: registry(), requests: recent(), cache: cacheStats() }) })
   app.get('/api/rates', async (c) => c.json(await rates()))
   app.get('/api/weather', async (c) => { const q = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(c.req.query()); return c.json(await forecast(q.lat, q.lon)) })
   app.get('/api/tours', async (c) => {
@@ -81,10 +80,13 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
   app.post('/api/route', async (c) => c.json(await route(await body(c, RouteQuery))))
   app.post('/api/matrix', async (c) => c.json(await matrix(await body(c, MatrixQuery))))
   app.post('/api/isochrone', async (c) => c.json(await isochrone(await body(c, IsochroneQuery))))
+  // On a public site the owner pays for every question, so one cannot be as long as a whole library of trips
+  if (site) app.use('/api/agent', bodyLimit({ maxSize: 250_000, onError: (c) => c.json({ error: 'too-large' }, 413) }))
   app.post('/api/agent', async (c) => {
     const local = options.model ? null : localAI(), m = local ? null : getModel()
     if (!m && !local) return c.json({ error: 'not-configured' }, 503)
     const input = await body(c, AgentBody)
+    if (site && !(mine(visitor(c)) && everyone('site'))) return c.json({ error: 'ai-limit' }, 429)
     const fx = await rates().catch(() => bundledRates)
     c.header('content-type', 'application/x-ndjson')
     return streamHttp(c, async (out) => {
@@ -99,13 +101,16 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
       }
     })
   })
-  app.get('/api/ai', async (c) => { const [claude, chatgpt] = await Promise.all([localState('claude-code'), localState('codex')]); return c.json({ 'claude-code': claude, codex: chatgpt }) })
-  app.post('/api/ai', async (c) => {
-    const problem = await connect(await body(c, z.union([z.strictObject({ use: z.enum(['claude-code', 'codex', 'none']) }), z.strictObject({ key: z.string().trim().max(400) })])))
-    return problem ? c.json({ error: 'refused', message: problem }, 422) : c.json(aiStatus())
-  })
-  app.post('/api/mcp/:key', async (c) => { const r = await mcp(c.req.param('key'), await c.req.json()); return r ? c.json(r) : c.body(null, 202) })
-  app.on(['GET', 'DELETE'], '/api/mcp/:key', (c) => c.body(null, 405))
+  // Choosing the AI writes .env, so it exists only on the owner's own computer
+  if (!site) {
+    app.get('/api/ai', async (c) => { const [claude, chatgpt] = await Promise.all([localState('claude-code'), localState('codex')]); return c.json({ 'claude-code': claude, codex: chatgpt }) })
+    app.post('/api/ai', async (c) => {
+      const problem = await connect(await body(c, z.union([z.strictObject({ use: z.enum(['claude-code', 'codex', 'none']) }), z.strictObject({ key: z.string().trim().max(400) })])))
+      return problem ? c.json({ error: 'refused', message: problem }, 422) : c.json(aiStatus())
+    })
+    app.post('/api/mcp/:key', async (c) => { const r = await mcp(c.req.param('key'), await c.req.json()); return r ? c.json(r) : c.body(null, 202) })
+    app.on(['GET', 'DELETE'], '/api/mcp/:key', (c) => c.body(null, 405))
+  }
   app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404))
   return app
 }

@@ -18,7 +18,8 @@
 - Toll prices, charger availability, table availability and neighbourhood scores.
 - Visa, passport, health and insurance rules. ATLAS links to official pages. Some of those sites refuse automated checks, so open them before relying on a link.
 - Filters by wifi or neighbourhood in stays: no connected source provides them.
-- Comments, voting, accounts, sync and sharing. They need a hosted version.
+- Comments, voting, accounts and sync. They need a database.
+- Short or revocable links. A shared trip is a copy inside a link of about 2,000 to 4,500 characters: later changes need a new link, and some apps may cut a long one.
 
 ## Timetables
 

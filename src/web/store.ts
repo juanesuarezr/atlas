@@ -5,6 +5,7 @@ import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { countryName, createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights } from '../domain/providers.ts'
+import { fromLink, toLink } from '../domain/share.ts'
 import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
@@ -21,7 +22,7 @@ import { addDays } from '../domain/time.ts'
 export type Version = { at: string; label: string; trip: Trip }
 export type Panel = 'overview' | 'flights' | 'stay' | 'day' | 'prepare' | 'road'
 export type ChatLine = { id: string; role: 'user' | 'assistant'; text: string; tools: { name: string; ok: boolean; error?: string }[] }
-export type Status = { version: string; ai: ReturnType<typeof aiStatus>; providers: ProviderInfo[]; requests: LogEntry[]; cache: { entries: number; pending: number } }
+export type Status = { version: string; public: boolean; ai: ReturnType<typeof aiStatus>; providers: ProviderInfo[]; requests: LogEntry[]; cache: { entries: number; pending: number } }
 export type Offers = { key: string; loading: boolean; offers: FlightOffer[]; reports: ProviderReport[]; at: string }
 
 const KEY = 'atlas.v1'
@@ -58,7 +59,7 @@ export type State = {
   mode: AppMode; panel: Panel; stopId: string | null; kept: string | null; day: number; focusPlace: string | null; highlight: string | null
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null; hotels: { stopId: string; list: StayOffer[] } | null
-  proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
+  proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean } | null; chat: ChatLine[]; thinking: boolean
   lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
@@ -131,7 +132,7 @@ export function run(name: CommandName, args: Record<string, unknown> = {}): unkn
 export function patch(change: Partial<Trip>) { const t = active(); if (!t) return; const r = Trip.safeParse({ ...t, ...change, updatedAt: new Date().toISOString() }); if (r.success) commit(r.data); else say('That value is not valid.', { bad: true }) }
 
 export async function speak(lang: Lang) { setLang(lang); set({ lang }); await localize(lang); set((s) => ({ named: s.named + 1 })) }
-void speak(boot.lang)
+const named = speak(boot.lang)
 
 // ---------------------------------------------------------------- marketplace
 export function defaultRequest(): Constraints {
@@ -177,10 +178,10 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   let r: Response
   try { r = await fetch(`/api/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal }) } catch (e) {
     if ((e as Error).name === 'AbortError') throw e
-    set({ offline: true }); throw new Error('The local ATLAS service is not running.', { cause: e })
+    set({ offline: true }); throw new Error('ATLAS is not answering. Check your connection and try again.', { cause: e })
   }
   const json = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null
-  if (!r.ok || !json) { if (!json) set({ offline: true }); throw new Error(json?.message ?? (json ? `Request failed (${json.error})` : 'The local ATLAS service is not running.')) }
+  if (!r.ok || !json) { if (!json) set({ offline: true }); throw new Error(json?.message ?? (json ? `Request failed (${json.error})` : 'ATLAS is not answering. Check your connection and try again.')) }
   set({ offline: false })
   return json as T
 }
@@ -211,9 +212,12 @@ const line = (role: ChatLine['role'], text: string): ChatLine => ({ id: uid('m')
 export const exploreFrom = (c: Constraints): ExploreQuery => ({ originId: c.originId, start: c.start, days: c.days, travelers: c.travelers, children: c.children, budget: c.budget, interests: c.interests, region: c.region, maxFlightHours: c.maxFlightHours, maxStops: c.maxStops, sort: 'match' })
 
 export async function ask(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
+  const s = get()
+  return s.status?.ai.ready && !s.offline ? askAgent(text) : askPlanner(text, hint)
+}
+/** No model: the deterministic reader handles new trips, exploration and simple edits. */
+function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
   const s = get(), trip = active()
-  if (s.status?.ai.ready && !s.offline) return askAgent(text)
-  // No model: the deterministic reader handles new trips, exploration and simple edits
   const edits = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
   if (edits) {
     let next = trip, optimize = false
@@ -225,7 +229,7 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
   const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
   // With a trip open, only a clear new request may leave it
   const fresh = c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long')
-  if (trip && !fresh) return say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. To talk freely, connect an AI.', { bad: true, connect: true })
+  if (trip && !fresh) return s.status?.public ? say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000.', { bad: true }) : say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. To talk freely, connect an AI.', { bad: true, connect: true })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
@@ -247,6 +251,8 @@ async function askAgent(text: string) {
   talking = new AbortController()
   try {
     const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: talking.signal, body: JSON.stringify({ message: text, history, trip, saved: trip ? Object.values(s.trips).filter((t) => t.groupId === trip.groupId && t.id !== trip.id).slice(0, 5) : [], view: s.mode, language: s.lang }) })
+    // A public site has a daily limit. The question is still answered, by the planner that costs nothing
+    if (r.status === 429 || r.status === 413) { update((x) => ({ ...x, text: 'The AI reached its limit for now, so the simple planner answered.' })); return askPlanner(text) }
     if (!r.ok || !r.body) throw new Error('refused')
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
     for (let rest = ''; ;) {
@@ -270,4 +276,21 @@ export function approve() {
   if (!p) return
   if (p.isNew || !s.trips[p.trip.id]) add(p.trip); else { saveVersion('Before proposal'); commit(p.trip) }
   set({ proposal: null, mode: s.mode === 'explore' ? 'plan' : s.mode, request: null, exploring: null })
+}
+
+// ---------------------------------------------------------------- sharing by link
+export async function share(trip: Trip) {
+  try {
+    const url = `${location.origin}/#trip=${await toLink(trip)}`
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: trip.name, url })
+    await navigator.clipboard.writeText(url)
+    say('Link copied. It carries the dates, places, flights, stays and budget, without names, notes or expenses.')
+  } catch (e) { const { name, message } = e as Error; if (name !== 'AbortError') say(name === 'Error' ? message : 'The link could not be copied. Export the trip as a file instead.', { bad: true }) }
+}
+/** A trip that arrives in the address is only a proposal: it is saved when the person accepts it. */
+export async function receive() {
+  const text = location.hash.match(/^#trip=(.*)$/s)?.[1]
+  if (text === undefined) return
+  history.replaceState(null, '', location.pathname + location.search)
+  try { await named; const trip = renamed(await fromLink(text)); set({ mode: 'explore', request: null, exploring: null, visiting: null, stopId: null, proposal: { trip, changes: [], isNew: true, shared: true } }) } catch (e) { say((e as Error).message, { bad: true }) }
 }

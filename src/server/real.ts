@@ -8,8 +8,10 @@ import { addDays, offsetMinutes, zonedToUtc } from '../domain/time.ts'
 import type { City, FlightOffer, FlightSlice, StayOffer } from '../domain/types.ts'
 import { airportTz } from '../domain/world.ts'
 import { call, ProviderError } from './net.ts'
+import { publicSite } from './site.ts'
 
-export const realPrices = (env = process.env) => env.ATLAS_REAL_PRICES === 'on'
+/** Their terms allow personal use. A public site needs written permission first, so there 'on' is not enough. */
+export const realPrices = (env = process.env) => env.ATLAS_REAL_PRICES === 'permitted' || (env.ATLAS_REAL_PRICES === 'on' && !publicSite(env))
 
 const Answer = z.object({ result: z.object({ isError: z.boolean().optional(), structuredContent: z.record(z.string(), z.unknown()) }) })
 async function ask(provider: string, url: string, name: string, args: object, o: { fresh?: boolean; signal?: AbortSignal; fetcher?: typeof fetch }) {

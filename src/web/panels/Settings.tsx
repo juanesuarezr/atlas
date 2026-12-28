@@ -15,7 +15,7 @@ import { Button, cls, CurrencyOptions, Dialog, download, priceNote, Tabs, Text, 
 
 const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Demonstration provider', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
 export function Settings() {
-  const { status, offline, lang, quality, offers, currency } = useAtlas(), trip = useTrip(), fps = useRef<HTMLElement>(null)
+  const { status, offline, lang, quality, offers, currency } = useAtlas(), fps = useRef<HTMLElement>(null)
   useEffect(() => { void refreshStatus() }, [])
   useEffect(() => {
     let id = 0, frames = 0, from = performance.now()
@@ -23,20 +23,22 @@ export function Settings() {
     id = requestAnimationFrame(f); return () => cancelAnimationFrame(id)
   }, [])
   const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
-  return <Dialog wide title={t('Settings and connections')} onClose={() => set({ settings: false })}>
+  return <Dialog wide title={status?.public ? t('Settings') : t('Settings and connections')} onClose={() => set({ settings: false })}>
     <section className="form"><div className="field"><span>{t('Language')}</span><Tabs label={t('Language')} value={lang} options={[['en', 'English'], ['es', 'Español']]} onChange={(l: Lang) => void speak(l)} /></div><label>{t('Currency')}<select value={currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions /></select></label><div className="field"><span>{t('Map quality')}</span><Tabs label={t('Map quality')} value={quality} options={[['high', t('High')], ['low', t('Light')]]} onChange={(q) => set((s) => ({ quality: q, layers: { ...s.layers, terrain: q === 'high', buildings: q === 'high' } }))} /></div></section>
-    <div className="row spread"><span>{status?.ai.ready ? t('You are talking to {x}.', { x: t(status.ai.label!) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{status?.ai.ready ? t('Change') : t('Connect an AI')}</Button></div>
-    <h3>{t('Connections')}</h3>
-    {offline && <p className="bad">{t('The local service is not running. Planning still works with demonstration data.')}</p>}
-    <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>
-    <ul className="providers">{status?.providers.map((p) => <li key={p.id}><details><summary><strong>{p.name}</strong><span>{t(p.kind)}</span><em className={p.status}>{t(p.status === 'not-configured' && p.auth === 'None' ? 'Ready, not used yet' : STATUS[p.status])}</em></summary><p>{p.detail}{p.lastError && ` (${p.lastError})`}</p><dl>{([['Coverage', p.coverage], ['Access', p.auth], ['Limits', p.limits], ['Freshness', p.freshness], ['Attribution', p.attribution], ['Caching', p.caching], ...(p.env ? [['Variables', p.env]] : [])] as [string, string][]).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl>{p.docs.startsWith('http') && <a href={p.docs} target="_blank" rel="noopener noreferrer">{t('Documentation')}</a>}</details></li>)}</ul>
-    <h3>{t('Diagnostics')}</h3>
-    <dl className="figures"><div><dt>{t('Version')}</dt><dd className="mono">{status?.version ?? '-'}</dd></div><div><dt>{t('Frames per second')}</dt><dd className="mono"><span ref={fps}>-</span></dd></div><div><dt>{t('Memory')}</dt><dd className="mono">{memory ? `${Math.round(memory.usedJSHeapSize / 1e6)} MB` : '-'}</dd></div><div><dt>{t('Cached answers')}</dt><dd className="mono">{status?.cache.entries ?? '-'}</dd></div><div><dt>{t('Offers expiring')}</dt><dd className="mono">{offers?.offers.filter((o) => o.source.expiresAt).length ?? 0}</dd></div><div><dt>{t('Map zoom')}</dt><dd className="mono">{theWorld()?.map.getZoom().toFixed(1) ?? '-'}</dd></div></dl>
-    <div className="scroll-x" tabIndex={0} role="region" aria-label={t('Diagnostics')}><table className="log"><thead><tr><th>{t('Time')}</th><th>{t('Provider')}</th><th>{t('Operation')}</th><th>ms</th><th>{t('Result')}</th><th>id</th></tr></thead><tbody>{status?.requests.slice(0, 14).map((r, i) => <tr key={i}><td className="mono">{r.at.slice(11, 19)}</td><td>{r.provider}</td><td>{r.op}</td><td className="mono">{num(r.ms)}</td><td className={cls(!r.ok && 'bad')}>{r.ok ? (r.cached ? t('cached') : 'ok') : r.error}</td><td className="mono">{r.id}</td></tr>)}</tbody></table></div>
-    <Button onClick={() => void refreshStatus()}>{t('Refresh')}</Button>
+    {!status?.public && <>
+      <div className="row spread"><span>{status?.ai.ready ? t('You are talking to {x}.', { x: t(status.ai.label!) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{status?.ai.ready ? t('Change') : t('Connect an AI')}</Button></div>
+      <h3>{t('Connections')}</h3>
+      {offline && <p className="bad">{t('The local service is not running. Planning still works with demonstration data.')}</p>}
+      <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>
+      <ul className="providers">{status?.providers.map((p) => <li key={p.id}><details><summary><strong>{p.name}</strong><span>{t(p.kind)}</span><em className={p.status}>{t(p.status === 'not-configured' && p.auth === 'None' ? 'Ready, not used yet' : STATUS[p.status])}</em></summary><p>{p.detail}{p.lastError && ` (${p.lastError})`}</p><dl>{([['Coverage', p.coverage], ['Access', p.auth], ['Limits', p.limits], ['Freshness', p.freshness], ['Attribution', p.attribution], ['Caching', p.caching], ...(p.env ? [['Variables', p.env]] : [])] as [string, string][]).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl>{p.docs.startsWith('http') && <a href={p.docs} target="_blank" rel="noopener noreferrer">{t('Documentation')}</a>}</details></li>)}</ul>
+      <h3>{t('Diagnostics')}</h3>
+      <dl className="figures"><div><dt>{t('Version')}</dt><dd className="mono">{status?.version ?? '-'}</dd></div><div><dt>{t('Frames per second')}</dt><dd className="mono"><span ref={fps}>-</span></dd></div><div><dt>{t('Memory')}</dt><dd className="mono">{memory ? `${Math.round(memory.usedJSHeapSize / 1e6)} MB` : '-'}</dd></div><div><dt>{t('Cached answers')}</dt><dd className="mono">{status?.cache.entries ?? '-'}</dd></div><div><dt>{t('Offers expiring')}</dt><dd className="mono">{offers?.offers.filter((o) => o.source.expiresAt).length ?? 0}</dd></div><div><dt>{t('Map zoom')}</dt><dd className="mono">{theWorld()?.map.getZoom().toFixed(1) ?? '-'}</dd></div></dl>
+      <div className="scroll-x" tabIndex={0} role="region" aria-label={t('Diagnostics')}><table className="log"><thead><tr><th>{t('Time')}</th><th>{t('Provider')}</th><th>{t('Operation')}</th><th>ms</th><th>{t('Result')}</th><th>id</th></tr></thead><tbody>{status?.requests.slice(0, 14).map((r, i) => <tr key={i}><td className="mono">{r.at.slice(11, 19)}</td><td>{r.provider}</td><td>{r.op}</td><td className="mono">{num(r.ms)}</td><td className={cls(!r.ok && 'bad')}>{r.ok ? (r.cached ? t('cached') : 'ok') : r.error}</td><td className="mono">{r.id}</td></tr>)}</tbody></table></div>
+      <Button onClick={() => void refreshStatus()}>{t('Refresh')}</Button>
+    </>}
     <h3>{t('Data and licences')}</h3>
     <ul className="plain credits">{Object.values(ATTRIBUTION).map((a) => <li key={a} dangerouslySetInnerHTML={{ __html: a }} />)}<li>Wikidata (CC0), Wikimedia Commons ({t('credited per image')}), OurAirports ({t('public domain')}), Open-Meteo (CC BY 4.0), Frankfurter</li></ul>
-    {trip && <p className="hint">{t('Trips are saved only in this browser.')}</p>}
+    <p className="hint">{t('Trips are saved only in this browser.')} <a href="/privacy.html" target="_blank">{t('Privacy and terms')}</a></p>
   </Dialog>
 }
 

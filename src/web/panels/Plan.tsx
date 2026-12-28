@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, BedDouble, CalendarDays, ChevronDown, Compass, FileText, Lock, LockOpen, Plane, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, BedDouble, CalendarDays, ChevronDown, Compass, FileText, Lock, LockOpen, Plane, Share2, Trash2, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { budget } from '../../domain/budget.ts'
 import { conflicts, days, setLeg, stopSchedule, type Conflict } from '../../domain/trip.ts'
@@ -9,7 +9,7 @@ import { clock, span } from '../../domain/time.ts'
 import type { Trip } from '../../domain/types.ts'
 import { cities, city } from '../../domain/world.ts'
 import { date, t } from '../i18n.ts'
-import { commit, dropItems, patch, resolve, run, set, useAtlas, visit } from '../store.ts'
+import { commit, dropItems, patch, resolve, run, set, share, useAtlas, visit } from '../store.ts'
 import { Button, cls, Icon, Stepper, Tabs, Text, useMoney } from '../ui.tsx'
 import { DayView } from './Day.tsx'
 import { MODE_ICON, MODE_NAME } from './icons.ts'
@@ -53,7 +53,7 @@ function Overview({ trip }: { trip: Trip }) {
   const sched = useMemo(() => stopSchedule(trip), [trip]), problems = useMemo(() => conflicts(trip).filter((c) => c.severity !== 'info'), [trip]), people = trip.travelers.length
   const drop = (e: DragEvent, to: number) => { e.preventDefault(); if (drag) run('moveDestination', { stopId: drag, position: to }); setDrag(null) }
   return <>
-    <header className="trip-head"><div className="row spread"><h2>{trip.name}</h2><Icon label={view === 'route' ? t('Calendar') : t('Route')} onClick={() => setView(view === 'route' ? 'calendar' : 'route')}>{view === 'route' ? <CalendarDays size={18} /> : <FileText size={18} />}</Icon></div>
+    <header className="trip-head"><div className="row spread"><h2>{trip.name}</h2><span className="row"><Icon label={t('Share by link')} onClick={() => void share(trip)}><Share2 size={18} /></Icon><Icon label={view === 'route' ? t('Calendar') : t('Route')} onClick={() => setView(view === 'route' ? 'calendar' : 'route')}>{view === 'route' ? <CalendarDays size={18} /> : <FileText size={18} />}</Icon></span></div>
       <p>{date(trip.start)} → {date(days(trip).at(-1)!.date)}, {people === 1 ? t('1 traveller') : t('{n} travellers', { n: people })}, {about(budget(trip, rates).total)}</p></header>
     <Attention list={problems} />
     {view === 'calendar' ? <Calendar trip={trip} /> : <ol className="stops">

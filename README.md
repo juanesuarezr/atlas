@@ -34,11 +34,14 @@ If a port is taken the next free one is used and printed. To add keys, `cp .env.
 - **Travel**: today, next activity, directions, current weather, your booking files, works offline.
 - **Road trips**: real roads, elevation, fuel or charging, daily driving limit, viewpoints and chargers along the way.
 - **AI agent** (optional): press **Connect an AI** and pick Claude or ChatGPT (your own plan, through Claude Code or Codex already signed in on this computer) or paste a Gemini, Claude or OpenAI key. It edits a draft through 41 validated tools. You approve before anything changes.
+- **Share by link**: the plan travels inside the link, without names, notes or expenses. Whoever opens it decides whether to keep it.
 - English and Spanish. Undo, versions, JSON, ICS, CSV, GeoJSON and print.
 
 ## Where data goes
 
 Trips and attached files live in this browser. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos (and Tripadvisor's image server, only with a Viator key). The local API sends coordinates to Valhalla (routes), Open-Meteo (weather), Transitous (timetables) and Overpass (places along a road), nothing to Frankfurter but a request for rates, route, dates and number of travellers to Kiwi.com and trivago if you turn on `ATLAS_REAL_PRICES`, search terms to Duffel, Viator or Ticketmaster if you add their keys, and your trip and message to an AI provider if you configure one.
+
+To let other people open your copy, read [A copy for other people](SECURITY.md#a-copy-for-other-people) first.
 
 ## Screens
 

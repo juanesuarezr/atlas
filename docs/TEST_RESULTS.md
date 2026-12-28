@@ -1,13 +1,13 @@
 # Test results
 
-Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwright's Chromium with the Metal GPU. Only results that were actually obtained are listed.
+Run on 28 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwright's Chromium with the Metal GPU. Only results that were actually obtained are listed.
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 138 of 138 passed, 9 files |
-| Browser | `npm run e2e` | 23 of 23 passed, 1.4 minutes |
+| Unit and integration | `npm test` | 148 of 148 passed, 10 files |
+| Browser | `npm run e2e` | 26 of 26 passed, 1.5 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |
 | Secret scan | Pattern search over tracked files and the built app | None. The only matches are made-up strings in a test |
@@ -22,6 +22,8 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 - **Agent**: schemas, refused actions, hidden instructions in data, locks, budget figures, approval, model failure, step limit. Uses a scripted model.
 - **Browser**: the 17-step journey in `tests/e2e/journey.spec.ts` (open, explore, create, flights, stays, destinations, itinerary, edits with undo, conflict, optimize, compare, budget, preview, save, reload, restore, export and import), a second trip around Europe, approval, locked flight, API down, failing provider, failing route, missing keys, no WebGL, damaged data, offline reload, keyboard only, Spanish, and every screen at 390 px and 820 px.
 - **Travel market**: display currency by country, whole route from the marketplace to a saved plan, ready routes, recommended transport, timetable answers (simulated), events and tours (simulated), booking files, header never covered.
+- **Public copy**: other addresses and origins refused, owner controls absent, limits per visitor with forged addresses, daily AI limit, personal-use prices kept off. Not tested on a real host.
+- **Sharing**: the same plan arrives, personal details removed on both ends, damaged and oversized links refused, opened in a second clean browser.
 - **Accessibility**: axe finds no WCAG 2.2 A or AA failures on 13 screens and dialogs and every tab of a city page. Automatic checks find only part of the possible problems. No screen-reader session was done.
 
 Every browser test also fails on an uncaught error or an unexpected console error.

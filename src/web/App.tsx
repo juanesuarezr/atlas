@@ -12,7 +12,7 @@ import { LayerPanel, Printable, Settings, Trips } from './panels/Settings.tsx'
 import { Travel } from './panels/Travel.tsx'
 import { Preview } from './Preview.tsx'
 import { Ribbon } from './Ribbon.tsx'
-import { browse, open, redo, refreshRates, refreshStatus, say, set, undo, useAtlas, useTrip } from './store.ts'
+import { browse, open, receive, redo, refreshRates, refreshStatus, say, set, undo, useAtlas, useTrip } from './store.ts'
 import { cls, CurrencyOptions, Icon, Mark, priceNote } from './ui.tsx'
 import { theWorld, tripPoints, WorldView } from './world/View.tsx'
 
@@ -22,7 +22,7 @@ export function App() {
   const s = useAtlas(), trip = useTrip()
   const [layersOpen, setLayers] = useState(false), [tripsOpen, setTrips] = useState(false), [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half'), panel = useRef<HTMLElement>(null)
   const welcome = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
-  useEffect(() => { void refreshStatus(); void refreshRates() }, [])
+  useEffect(() => { void refreshStatus(); void refreshRates(); void receive(); const f = () => void receive(); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   // Without an open trip, the sections lead back to the last one saved in this browser
   const last = Object.values(s.trips).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
   const go = (m: AppMode) => {
