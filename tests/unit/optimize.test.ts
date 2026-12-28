@@ -12,7 +12,7 @@ import { activity, bare, plan, rates } from './fixtures.ts'
 
 type V = { cost: number; minutes: number; strain: number }
 const key = (v: V) => `${v.cost}|${v.minutes}|${v.strain.toFixed(6)}`
-const legStrain = (l: Leg) => ({ train: 1, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
+const legStrain = (l: Leg) => ({ train: 1, ferry: 1.5, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
 
 /** Independent check: every order, every leg, every flight, with no pruning. */
 function bruteForce(trip: Trip): V[] {

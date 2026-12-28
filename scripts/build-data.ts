@@ -1,7 +1,7 @@
 // Rebuilds data/*.json from open sources. Every raw response is cached in .cache so reruns are cheap and polite.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { CITIES, HUBS, RAIL, ROADS } from '../data/seed.ts'
+import { CITIES, FERRY, HUBS, RAIL, ROADS } from '../data/seed.ts'
 
 const CACHE = new URL('../.cache/', import.meta.url).pathname
 mkdirSync(CACHE, { recursive: true })
@@ -52,7 +52,7 @@ const CLASSES: [string, string, number][] = [
   ['Q167346', 'garden', 75], ['Q22698', 'park', 75], ['Q330284', 'market', 60], ['Q24354', 'theatre', 60], ['Q153562', 'opera house', 60], ['Q12518', 'viewpoint', 60], ['Q6017969', 'viewpoint', 60], ['Q12280', 'bridge', 30], ['Q174782', 'square', 30],
   ['Q4989906', 'monument', 30], ['Q23397', 'lake', 60], ['Q34038', 'waterfall', 60], ['Q8502', 'mountain', 180], ['Q79007', 'street', 45], ['Q570116', 'landmark', 60],
 ]
-const wide = new Set(['interlaken', 'lucerne', 'como', 'bali', 'phuket', 'siem-reap', 'cancun', 'punta-cana', 'san-jose-cr', 'cusco', 'cape-town', 'cairo'])
+const wide = new Set(['interlaken', 'lucerne', 'como', 'bali', 'phuket', 'siem-reap', 'cancun', 'punta-cana', 'san-jose-cr', 'cusco', 'cape-town', 'cairo', 'santa-marta', 'san-andres', 'pereira', 'tulum', 'antigua', 'mendoza', 'bariloche', 'iguazu', 'reykjavik', 'dubrovnik', 'santorini', 'mallorca', 'nairobi', 'zanzibar', 'luang-prabang', 'da-nang', 'cairns', 'queenstown', 'cartagena'])
 
 /** Dense cities time out on the direct query, so this one narrows by fame before asking for classes. */
 const dense = (lat: number, lon: number, radius: number, min: number) => `SELECT ?i ?iLabel ?iDescription ?c ?links ?img ?ks WITH { SELECT ?i (SAMPLE(?c0) AS ?c) (SAMPLE(?l) AS ?links) WHERE {
@@ -122,7 +122,10 @@ for (const l of lines.slice(1)) {
 }
 for (const w of wanted) if (!airports[w]) failures.push('airport missing: ' + w)
 
-const save = (name: string, data: unknown) => writeFileSync(new URL(`../data/${name}.json`, import.meta.url), JSON.stringify(data))
+// OUT lets a long rebuild finish elsewhere before it replaces the data the app is using
+const OUT = process.env.OUT ?? new URL('../data/', import.meta.url).pathname
+mkdirSync(OUT, { recursive: true })
+const save = (name: string, data: unknown) => writeFileSync(`${OUT}/${name}.json`, JSON.stringify(data))
 const cities: any[] = CITIES.map(([id, name, cc, lat, lon, tz, ap, land, tags, nights, nightly, food, transit]) => ({ id, name, cc, lat, lon, tz, airports: ap ? ap.split(',') : [], land, tags: tags.split(','), nights, nightly, food, transit, climate: [] }))
 // --- ground geometry: rail on real tracks (BRouter over OSM), roads (Valhalla over OSM)
 const at = (id: string) => cities.find((c) => c.id === id)
@@ -130,6 +133,7 @@ const STATIONS: Record<string, [number, number]> = { tokyo: [139.7671, 35.6812],
 const ground: Record<string, any> = {}
 const km = (a: any, b: any) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)) }
 async function buildGround(attempts: number) {
+  for (const [a, b, minutes, usd] of FERRY) ground[`ferry:${a}:${b}`] = { minutes, usd }
   for (const [a, b, minutes, usd] of RAIL) {
     const A = STATIONS[a] ?? [at(a).lon, at(a).lat], B = STATIONS[b] ?? [at(b).lon, at(b).lat]
     const leg: any = { minutes, usd }
@@ -190,6 +194,14 @@ await buildGround(2)
 save('ground', ground)
 await tryOr('images', undefined, () => images(places))
 for (const p of places) delete p.img
+
+// Spanish names and descriptions, fetched by the browser only when the interface is in Spanish
+const spanish: Record<string, [string, string]> = {}
+for (let i = 0; i < places.length; i += 50) await tryOr('names ' + i, undefined, async () => {
+  const j = JSON.parse(await get('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels|descriptions&languages=es&ids=' + places.slice(i, i + 50).map((p) => p.id).join('|')))
+  for (const e of Object.values<any>(j.entities)) if (e.labels?.es || e.descriptions?.es) spanish[e.id] = [e.labels?.es?.value ?? '', e.descriptions?.es?.value ?? '']
+})
+writeFileSync(process.env.OUT ? `${OUT}/places.es.json` : new URL('../public/places.es.json', import.meta.url).pathname, JSON.stringify(spanish))
 
 save('cities', cities); save('places', places); save('restaurants', restaurants)
 save('manifest', { builtAt: today, counts: { cities: cities.length, places: places.length, restaurants: restaurants.length, airports: Object.keys(airports).length, ground: Object.keys(ground).length }, failures })

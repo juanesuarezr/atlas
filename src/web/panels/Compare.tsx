@@ -14,11 +14,11 @@ import { Button, cls, Tag, Text, useMoney } from '../ui.tsx'
 
 const NAME = { balanced: 'Best balance', cheapest: 'Cheapest', fastest: 'Least travel time', comfort: 'Least tiring', custom: 'Your priorities' }
 export function Compare({ trip }: { trip: Trip }) {
-  const { trips, rates, versions } = useAtlas(), { show, cur } = useMoney()
+  const { trips, rates, versions } = useAtlas(), { show } = useMoney()
   const [report, setReport] = useState<OptimizeReport | null>(null), [w, setW] = useState<Weights>({ cost: 2, time: 1, comfort: 1 })
   const group = Object.values(trips).filter((x) => x.groupId === trip.groupId).slice(0, 5), others = Object.values(trips).filter((x) => x.groupId !== trip.groupId)
   const cols = useMemo(() => group.map((x) => ({ x, m: metrics(x, rates), b: budget(x, rates) })), [trips, rates, trip.groupId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const minor = (amount: number) => show({ amount, currency: cur })
+  const minor = (amount: number) => show({ amount, currency: trip.budget.currency })
   const go = (custom?: Weights) => setReport(optimizeTrip(trip, rates, custom))
   const cat = (b: (typeof cols)[number]['b'], names: string[]) => b.byCategory.filter(([k]) => names.includes(k)).reduce((s, [, m]) => s + m.amount, 0)
   const rows: [string, (c: (typeof cols)[number]) => string, ((c: (typeof cols)[number]) => number)?][] = [

@@ -29,6 +29,8 @@ One TypeScript package, three folders. No build step for the server: Node runs t
 
 **Search.** `searchFlights` asks every configured provider in parallel with a time limit, merges true duplicates only, and reports each provider's result. Sorting and filtering happen in the browser and never search again. A new search cancels the last one.
 
+**City pages.** `src/web/panels/Market.tsx` joins the bundled guide (`public/guide`, loaded per city), attractions, tours and events. `Ways.tsx` compares the ways to travel a leg: the advice is calculated in `adviseLegs`, the departures come from `/api/transit`.
+
 **Agent.** `src/server/agent.ts` runs the model with the commands as tools against a draft, streams progress, checks locks, and returns a proposal. The browser applies it only when the traveller accepts.
 
 **Saved data.** `atlas.v1` in local storage, validated trip by trip. `SCHEMA_VERSION` and `migrate()` in `src/domain/export.ts` handle older files. Cloud sync can later store the same JSON per trip; nothing depends on it today.

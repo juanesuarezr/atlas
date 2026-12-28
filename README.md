@@ -4,7 +4,7 @@
 
 ![Japan plan on the globe](docs/screenshots/plan.jpg)
 
-Say "from Bogotá to Japan for 15 days with $3,500: Tokyo, Kyoto and Osaka, incredible food" and ATLAS draws the route, compares flights and places to stay, fills every day around real opening hours, adds up the budget and offers better versions of the same trip. Everything stays editable, and nothing leaves your computer except the requests listed below.
+Say "from Bogotá to Japan for 15 days with $3,500: Tokyo, Kyoto and Osaka, incredible food" and ATLAS draws the route, recommends how to move between places, compares flights and places to stay, fills every day around real opening hours, adds up the budget and offers better versions of the same trip. Or browse it like a market: pick cities or a ready route, open each one, and add what you like. Everything stays editable, and nothing leaves your computer except the requests listed below.
 
 It works with **no account and no API key**. Without keys, flight and accommodation prices are synthetic and marked **Demo** everywhere.
 
@@ -22,25 +22,30 @@ If a port is taken the next free one is used and printed. To add keys, `cp .env.
 
 ## What it does
 
-- **Explore**: 62 cities priced from your city, dates, budget and tastes.
+- **Explore**: 126 cities and 12 ready routes across countries, priced from your city, dates, budget and tastes. Build a route city by city and see how to travel each leg.
+- **City pages**: what to do, tour operators, food, stays, live weather and how to get there. Recommendations come from Wikivoyage travellers, with links to Google Maps, Viator, GetYourGuide, Tripadvisor, Booking.com and others for the same city and dates.
+- **Between places**: train, bus, ferry, car or plane compared, with real departures where operators publish open timetables.
+- **Your currency**: chosen from your country the first time, changed in one click.
 - **Plan**: route, flights, stays, days, road and preparation, all editing one trip, with conflicts found in each city's own time zone and a suggested fix.
 - **Where should I stay?**: ranks places by the stay plus the transport your own itinerary would need from there.
 - **Compare**: an exact optimizer returns the cheapest, fastest, least tiring and best balanced versions, and tables up to five scenarios. The original is never overwritten.
 - **Budget**: whole minor units, original currencies kept, unknown costs listed instead of counted as zero.
 - **Preview my trip**: a camera flight through the itinerary, with pause, speed, image and video capture.
-- **Travel**: today, next activity, directions, works offline.
-- **Road trips**: real roads, elevation, fuel or charging, daily driving limit.
-- **AI agent** (optional): edits a draft through 39 validated tools. You approve before anything changes.
+- **Travel**: today, next activity, directions, current weather, your booking files, works offline.
+- **Road trips**: real roads, elevation, fuel or charging, daily driving limit, viewpoints and chargers along the way.
+- **AI agent** (optional): edits a draft through 41 validated tools. You approve before anything changes.
 - English and Spanish. Undo, versions, JSON, ICS, CSV, GeoJSON and print.
 
 ## Where data goes
 
-Trips live in this browser's local storage. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos. The local API sends coordinates to Valhalla (routes) and Open-Meteo (weather), nothing to Frankfurter but a request for rates, search terms to Duffel if you add a token, and your trip and message to an AI provider if you configure one.
+Trips and attached files live in this browser. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos (and Tripadvisor's image server, only with a Viator key). The local API sends coordinates to Valhalla (routes), Open-Meteo (weather), Transitous (timetables) and Overpass (places along a road), nothing to Frankfurter but a request for rates, search terms to Duffel, Viator or Ticketmaster if you add their keys, and your trip and message to an AI provider if you configure one.
 
 ## Screens
 
 | | |
 | --- | --- |
+| ![Exploring destinations](docs/screenshots/explore.jpg) | ![A city page](docs/screenshots/city.jpg) |
+| ![A route between countries](docs/screenshots/route.jpg) | ![Budget](docs/screenshots/budget.jpg) |
 | ![Days with a real walking route](docs/screenshots/day.jpg) | ![Comparing versions of a trip](docs/screenshots/compare.jpg) |
 | ![Where should I stay](docs/screenshots/stays.jpg) | ![Preview flight](docs/screenshots/preview.jpg) |
 

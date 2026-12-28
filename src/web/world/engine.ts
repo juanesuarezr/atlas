@@ -15,7 +15,7 @@ export type LayerState = Record<string, 'loading' | 'ready' | 'error'>
 
 setWorkerUrl(workerUrl)
 const LAYER_IDS: Record<LayerId, string[]> = {
-  airports: ['airports', 'airport-code'], attractions: ['places', 'places-name', 'places-cluster', 'places-count'], restaurants: ['food', 'food-name', 'food-cluster', 'food-count'], stays: ['stays'], terrain: ['hillshade'], buildings: ['buildings'], transit: ['transit'], night: ['night'], graticule: ['graticule'], alternatives: [],
+  airports: ['airports', 'airport-code'], attractions: ['places', 'places-name', 'places-cluster', 'places-count'], restaurants: ['food', 'food-name', 'food-cluster', 'food-count'], stays: ['stays'], terrain: ['hillshade'], buildings: ['buildings'], transit: ['transit'], night: ['night'], graticule: ['graticule'], alternatives: [], rain: ['rain'], ferries: ['ferries'], cycling: ['cycling'],
 }
 const points = (list: Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: list.map((f) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: f.at }, properties: f.props })) })
 
@@ -115,6 +115,8 @@ export class World {
     for (const [id, layers] of Object.entries(LAYER_IDS)) for (const l of layers) this.map.setLayoutProperty(l, 'visibility', on[id as LayerId] ? 'visible' : 'none')
     if (this.terrain !== on.terrain || !this.map.getTerrain() === on.terrain) { this.terrain = on.terrain; this.map.setTerrain(on.terrain ? { source: 'dem', exaggeration: 1.25 } : null) }
   }
+  /** Place names on the map follow the interface language when OpenStreetMap has them. */
+  async setLanguage(lang: string) { await this.ready; for (const id of ['country-label', 'city-label', 'area-label', 'road-label']) this.map.setLayoutProperty(id, 'text-field', ['coalesce', ['get', `name:${lang}`], ['get', 'name:latin'], ['get', 'name:en'], ['get', 'name']]) }
   setReduced(on: boolean) { this.reduced = on; this.arcs.still = on; this.map.triggerRepaint() }
   /** Changing the padding stops a flight in progress, so the last move is aimed again at the new centre. */
   setPadding(p: { left: number; right: number; top: number; bottom: number }) {

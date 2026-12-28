@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { convert, format } from '../domain/money.ts'
+import { convert, digits, format, rounded } from '../domain/money.ts'
 import type { DataType, Money, Msg, Source } from '../domain/types.ts'
 import { date, getLang, moneyLocale, msg, t } from './i18n.ts'
 import { useAtlas, useTrip } from './store.ts'
@@ -16,16 +16,28 @@ export const Icon = ({ label, children, ...p }: ButtonHTMLAttributes<HTMLButtonE
 const TAG: Record<DataType | 'user', [string, string]> = { live: ['Live', 'Answered by a provider just now'], cached: ['Snapshot', 'Real data stored earlier'], estimated: ['Estimate', 'Calculated by ATLAS, not a quote'], demo: ['Demo', 'Synthetic demonstration offer, not bookable'], user: ['Yours', 'Entered by you'] }
 export const Tag = ({ type }: { type: DataType | 'user' }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
 export function SourceNote({ source }: { source: Source }) {
-  return <p className="source"><Tag type={source.dataType} /> {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.provider}</a> : source.provider}, {new Date(source.retrievedAt).toLocaleString(getLang() === 'es' ? 'es-CO' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}{source.attribution ? `. ${t(source.attribution)}` : ''}</p>
+  return <p className="source"><Tag type={source.dataType} /> {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.provider}</a> : source.provider}, {new Date(source.retrievedAt).toLocaleString(getLang() === 'es' ? 'es-CO' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}{source.attribution ? `. ${t(source.attribution)}` : ''}</p>
 }
 
-/** Money in the trip currency. When no rate exists the original amount is shown instead of a wrong one. */
+/** Money in the currency the traveller chose to see. When no rate exists the original amount is shown instead of a wrong one. */
 export function useMoney() {
-  const trip = useTrip(), rates = useAtlas((s) => s.rates), lang = useAtlas((s) => s.lang), cur = trip?.budget.currency ?? 'USD'
+  const trip = useTrip(), rates = useAtlas((s) => s.rates), lang = useAtlas((s) => s.lang), cur = useAtlas((s) => s.currency), own = trip?.budget.currency ?? cur
   return useMemo(() => {
     const show = (m: Money, cents = false) => { try { return format(convert(m, cur, rates), moneyLocale(), cents) } catch { return format(m, moneyLocale(), cents) } }
-    return { show, cur, lang, text: (m: Msg) => msg(m, (minor) => format({ amount: minor, currency: cur }, moneyLocale())) }
-  }, [cur, rates, lang])
+    /** Estimates, without digits that would suggest a quote. */
+    const about = (m: Money) => { try { return format(rounded(convert(m, cur, rates), 3), moneyLocale()) } catch { return format(rounded(m, 3), moneyLocale()) } }
+    /** Whole units for a number field. */
+    const units = (m: Money) => { try { return Math.round(convert(m, cur, rates).amount / 10 ** digits(cur)) } catch { return Math.round(m.amount / 10 ** digits(m.currency)) } }
+    return { show, about, units, cur, lang, text: (m: Msg) => msg(m, (minor) => show({ amount: minor, currency: own })) }
+  }, [cur, own, rates, lang])
+}
+const COMMON = ['USD', 'EUR', 'GBP', 'COP', 'MXN', 'BRL', 'ARS', 'CLP', 'PEN', 'JPY', 'CAD', 'CHF']
+/** Every currency with a published rate. Codes without a name are crypto assets and left out. */
+export function CurrencyOptions({ short }: { short?: boolean }) {
+  const rates = useAtlas((s) => s.rates), lang = useAtlas((s) => s.lang), own = useAtlas((s) => s.currency)
+  const [first, rest] = useMemo(() => { const name = new Intl.DisplayNames(lang, { type: 'currency' }), all = Object.keys({ USD: 1, ...rates.rates }).filter((c) => name.of(c) !== c), of = (l: string[]) => l.map((c): [string, string] => [c, name.of(c)!]); return [of([...new Set([own, ...COMMON])].filter((c) => all.includes(c))), of(all.filter((c) => !COMMON.includes(c) && c !== own).sort())] }, [rates, lang, own])
+  const option = ([c, n]: [string, string]) => <option key={c} value={c}>{short ? c : `${c}, ${n}`}</option>
+  return <><optgroup label={t('Common')}>{first.map(option)}</optgroup><optgroup label={t('All')}>{rest.map(option)}</optgroup></>
 }
 export const Text = ({ m }: { m: Msg }) => <>{useMoney().text(m)}</>
 

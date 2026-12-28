@@ -9,7 +9,8 @@ const audit = async (page: Page, where: string) => {
 test('no automatic accessibility failures on any screen', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/'); await expect(page.locator('#ask')).toBeVisible(); await audit(page, 'welcome')
-  await mode(page, 'Explore'); await expect(page.locator('.dest li').first()).toBeVisible(); await audit(page, 'explore')
+  await mode(page, 'Explore'); await expect(page.locator('.cards li').first()).toBeVisible(); await audit(page, 'explore')
+  await page.locator('.cards button').first().click(); for (const x of ['What to do', 'Tours', 'Food', 'Getting there']) { await button(page, x).click(); await audit(page, `city, ${x}`) }
   await japan(page); await audit(page, 'route')
   for (const x of ['Flights', 'Stays', 'Days', 'Prepare']) { await tab(page, x); await page.waitForTimeout(600); await audit(page, x) }
   await mode(page, 'Compare'); await button(page, 'Find better versions').click(); await button(page, 'Keep as a scenario').first().click(); await audit(page, 'compare')

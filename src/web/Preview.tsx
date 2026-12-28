@@ -10,7 +10,7 @@ import { date, t, time } from './i18n.ts'
 import { api, say, set, useAtlas } from './store.ts'
 import { cls, download, Icon, useMoney } from './ui.tsx'
 import { legPath, theWorld, tripPoints } from './world/View.tsx'
-import { MODE_NAME } from './panels/Plan.tsx'
+import { MODE_NAME } from './panels/icons.ts'
 
 type Scene = { key: string; stop: number; day?: number; title: string; sub: string; facts: string[]; image?: { url: string; credit: string }; hold: number; move: 'fly' | 'path' | 'overview'; at?: LngLat; zoom?: number; bearing?: number; path?: LngLat[]; walk?: { lat: number; lon: number }[] }
 

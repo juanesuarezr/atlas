@@ -5,14 +5,14 @@ import { Ask } from './Ask.tsx'
 import { t, tError } from './i18n.ts'
 import { BudgetView } from './panels/Budget.tsx'
 import { Compare } from './panels/Compare.tsx'
-import { defaultRequest, Explore } from './panels/Explore.tsx'
+import { Explore } from './panels/Explore.tsx'
 import { Plan } from './panels/Plan.tsx'
 import { LayerPanel, Printable, Settings, Trips } from './panels/Settings.tsx'
 import { Travel } from './panels/Travel.tsx'
 import { Preview } from './Preview.tsx'
 import { Ribbon } from './Ribbon.tsx'
-import { exploreFrom, redo, refreshRates, refreshStatus, set, undo, useAtlas, useTrip } from './store.ts'
-import { cls, Icon, Mark } from './ui.tsx'
+import { browse, redo, refreshRates, refreshStatus, set, undo, useAtlas, useTrip } from './store.ts'
+import { cls, CurrencyOptions, Icon, Mark } from './ui.tsx'
 import { theWorld, tripPoints, WorldView } from './world/View.tsx'
 
 const MODE: Record<AppMode, string> = { explore: 'Explore', plan: 'Plan', compare: 'Compare', budget: 'Budget', travel: 'Travel' }
@@ -20,9 +20,9 @@ const MODE: Record<AppMode, string> = { explore: 'Explore', plan: 'Plan', compar
 export function App() {
   const s = useAtlas(), trip = useTrip()
   const [layersOpen, setLayers] = useState(false), [tripsOpen, setTrips] = useState(false), [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half'), panel = useRef<HTMLElement>(null)
-  const welcome = s.mode === 'explore' && !s.request && !s.exploring, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
+  const welcome = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
   useEffect(() => { void refreshStatus(); void refreshRates() }, [])
-  useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, s.stopId, s.activeId])
+  useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, s.stopId, s.activeId, s.visiting])
   useEffect(() => { if (s.notice) { const id = setTimeout(() => set({ notice: null }), 7000); return () => clearTimeout(id) } }, [s.notice])
   useEffect(() => {
     const f = (e: KeyboardEvent) => { if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return; e.preventDefault(); if (e.shiftKey) redo(); else undo() }
@@ -30,7 +30,7 @@ export function App() {
   }, [])
   // The globe is centred in whatever space the panels leave free
   useEffect(() => {
-    const f = () => { const phone = innerWidth < 860, wide = s.mode === 'compare'; theWorld()?.setPadding(phone ? { left: 0, right: 0, top: 50, bottom: showPanel ? innerHeight * 0.42 : welcome ? 220 : 0 } : { left: showPanel ? (wide ? Math.min(760, innerWidth * 0.55) : 440) : 0, right: 0, top: 40, bottom: s.preview ? 60 : welcome ? 40 : 110 }) }
+    const f = () => { const phone = innerWidth < 860, wide = s.mode === 'compare'; theWorld()?.setPadding(phone ? { left: 0, right: 0, top: 50, bottom: showPanel ? innerHeight * 0.42 : welcome ? 220 : 0 } : { left: showPanel ? (wide ? Math.min(760, innerWidth * 0.55) : s.mode === 'explore' ? 480 : 440) : 0, right: 0, top: 40, bottom: s.preview ? 60 : welcome ? 40 : 110 }) }
     f(); addEventListener('resize', f); return () => removeEventListener('resize', f)
   }, [showPanel, welcome, s.mode, s.preview, s.quality])
   const w = () => theWorld()
@@ -38,9 +38,10 @@ export function App() {
     <a className="skip" href="#panel">{t('Skip to planning')}</a>
     <WorldView />
     <header className="top">
-      <button type="button" className="brand" aria-label={t('ATLAS, start')} onClick={() => set({ mode: 'explore', request: null, exploring: null, stopId: null })}><Mark /><span>ATLAS</span></button>
-      <nav aria-label={t('Modes')}>{MODES.map((m) => <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} disabled={m !== 'explore' && !trip} onClick={() => { set({ mode: m, stopId: m === 'plan' ? s.stopId : null, ...(m === 'explore' && !s.request && !s.exploring ? { request: { ...defaultRequest(trip?.originId), ...(trip ? { start: trip.start, days: trip.days, travelers: trip.travelers.length, budget: trip.budget, interests: trip.interests } : {}) }, exploring: exploreFrom({ ...defaultRequest(trip?.originId), ...(trip ? { start: trip.start, days: trip.days, travelers: trip.travelers.length, budget: trip.budget, interests: trip.interests } : {}) }) } : {}) }); setSheet('half') }}>{t(MODE[m])}</button>)}</nav>
+      <button type="button" className="brand" aria-label={t('ATLAS, start')} onClick={() => set({ mode: 'explore', request: null, exploring: null, visiting: null, stopId: null })}><Mark /><span>ATLAS</span></button>
+      <nav aria-label={t('Modes')}>{MODES.map((m) => <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} disabled={m !== 'explore' && !trip} title={m !== 'explore' && !trip ? t('Build a trip first') : undefined} onClick={() => { if (m === 'explore') browse(); else set({ mode: m, stopId: m !== 'plan' ? null : s.stopId ?? (s.panel === 'day' || s.panel === 'stay' ? trip?.stops[0]?.id ?? null : null) }); setSheet('half') }}>{t(MODE[m])}</button>)}</nav>
       <div className="right">
+        <label className="money"><span className="sr">{t('Currency')}</span><select value={s.currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions short /></select></label>
         <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Prices are synthetic unless marked Live')}>{t('Demonstration prices')}</button>
         <Icon label={t('Undo')} disabled={!s.past.length} onClick={undo}><Undo2 size={17} /></Icon><Icon label={t('Redo')} disabled={!s.future.length} onClick={redo}><Redo2 size={17} /></Icon>
         <Icon label={t('Your trips')} onClick={() => setTrips(true)}><FolderOpen size={17} /></Icon><Icon label={t('Settings and connections')} onClick={() => set({ settings: true })}><Gear size={17} /></Icon>

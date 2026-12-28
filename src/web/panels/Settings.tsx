@@ -10,13 +10,12 @@ import { days } from '../../domain/trip.ts'
 import type { Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { date, msg, num, t, type Lang } from '../i18n.ts'
-import { add, duplicate, open, refreshStatus, remove, say, set, useAtlas, useTrip } from '../store.ts'
-import { Button, cls, Dialog, download, Tabs, Text, useMoney } from '../ui.tsx'
-import { setLang } from '../i18n.ts'
+import { add, duplicate, open, refreshStatus, remove, say, set, speak, useAtlas, useTrip } from '../store.ts'
+import { Button, cls, CurrencyOptions, Dialog, download, Tabs, Text, useMoney } from '../ui.tsx'
 
 const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Demonstration provider', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
 export function Settings() {
-  const { status, offline, lang, quality, offers } = useAtlas(), trip = useTrip(), fps = useRef<HTMLElement>(null)
+  const { status, offline, lang, quality, offers, currency } = useAtlas(), trip = useTrip(), fps = useRef<HTMLElement>(null)
   useEffect(() => { void refreshStatus() }, [])
   useEffect(() => {
     let id = 0, frames = 0, from = performance.now()
@@ -25,7 +24,7 @@ export function Settings() {
   }, [])
   const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
   return <Dialog wide title={t('Settings and connections')} onClose={() => set({ settings: false })}>
-    <section className="form"><div className="field"><span>{t('Language')}</span><Tabs label={t('Language')} value={lang} options={[['en', 'English'], ['es', 'Español']]} onChange={(l: Lang) => { setLang(l); set({ lang: l }) }} /></div><div className="field"><span>{t('Map quality')}</span><Tabs label={t('Map quality')} value={quality} options={[['high', t('High')], ['low', t('Light')]]} onChange={(q) => set((s) => ({ quality: q, layers: { ...s.layers, terrain: q === 'high', buildings: q === 'high' } }))} /></div></section>
+    <section className="form"><div className="field"><span>{t('Language')}</span><Tabs label={t('Language')} value={lang} options={[['en', 'English'], ['es', 'Español']]} onChange={(l: Lang) => void speak(l)} /></div><label>{t('Currency')}<select value={currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions /></select></label><div className="field"><span>{t('Map quality')}</span><Tabs label={t('Map quality')} value={quality} options={[['high', t('High')], ['low', t('Light')]]} onChange={(q) => set((s) => ({ quality: q, layers: { ...s.layers, terrain: q === 'high', buildings: q === 'high' } }))} /></div></section>
     <h3>{t('Connections')}</h3>
     {offline && <p className="bad">{t('The local service is not running. Planning still works with demonstration data.')}</p>}
     <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>
@@ -46,14 +45,15 @@ export function Trips({ onClose }: { onClose: () => void }) {
   const load = async (f?: File) => { if (!f) return; try { add(fromJson(await f.text())); set({ mode: 'plan' }); say('Trip imported as a new copy.'); onClose() } catch (e) { say((e as Error).message, { bad: true }) } }
   return <Dialog title={t('Your trips')} onClose={onClose}>
     <ul className="versions">{Object.values(trips).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((x) => <li key={x.id}><span>{x.name}{x.id === activeId && <small>{t('Open now')}</small>}</span><span className="row">{x.id !== activeId && <Button onClick={() => { open(x.id); set({ mode: 'plan' }); onClose() }}>{t('Open')}</Button>}<Button onClick={() => duplicate(x, `${x.name} (${t('copy')})`)}>{t('Duplicate')}</Button><Button onClick={() => { const text = toJson(x); remove(x.id); say(t('Trip deleted. A backup file was downloaded.')); download('atlas-deleted-trip.json', text, 'application/json') }}>{t('Delete')}</Button></span></li>)}</ul>
-    <div className="row"><Button kind="primary" onClick={() => { set({ mode: 'explore', request: null, exploring: null, activeId: null, stopId: null, proposal: null }); onClose() }}>{t('Start a new trip')}</Button><Button onClick={() => file.current?.click()}>{t('Import a file')}</Button><input ref={file} type="file" accept="application/json,.json" hidden aria-label={t('Import a file')} onChange={(e) => { void load(e.target.files?.[0]); e.target.value = '' }} /></div>
-    {trip && <><h3>{t('Export {x}', { x: trip.name })}</h3><div className="row"><Button onClick={() => download(`${slug}.json`, toJson(trip), 'application/json')}>ATLAS (JSON)</Button><Button onClick={() => download(`${slug}.ics`, toIcs(trip), 'text/calendar')}>{t('Calendar (ICS)')}</Button><Button onClick={() => download(`${slug}.csv`, '\ufeff' + toCsv(trip, rates, (m) => msg(m, String)), 'text/csv')}>{t('Expenses (CSV)')}</Button><Button onClick={() => download(`${slug}.geojson`, JSON.stringify(toGeoJson(trip)), 'application/geo+json')}>{t('Map (GeoJSON)')}</Button><Button onClick={() => { onClose(); setTimeout(print, 200) }}>{t('Print')}</Button></div></>}
+    <div className="row"><Button kind="primary" onClick={() => { set({ mode: 'explore', request: null, exploring: null, visiting: null, activeId: null, stopId: null, proposal: null }); onClose() }}>{t('Start a new trip')}</Button><Button onClick={() => file.current?.click()}>{t('Import a file')}</Button><input ref={file} type="file" accept="application/json,.json" hidden aria-label={t('Import a file')} onChange={(e) => { void load(e.target.files?.[0]); e.target.value = '' }} /></div>
+    {trip && <><h3>{t('Export {x}', { x: trip.name })}</h3><div className="row"><Button onClick={() => download(`${slug}.json`, toJson(trip), 'application/json')}>ATLAS (JSON)</Button><Button onClick={() => download(`${slug}.ics`, toIcs(trip), 'text/calendar')}>{t('Calendar (ICS)')}</Button><Button onClick={() => download(`${slug}.csv`, '\ufeff' + toCsv(trip, rates, (m) => msg(m, String)), 'text/csv')}>{t('Expenses (CSV)')}</Button><Button onClick={() => download(`${slug}.geojson`, JSON.stringify(toGeoJson(trip)), 'application/geo+json')}>{t('Map (GeoJSON)')}</Button><Button onClick={() => { onClose(); setTimeout(print, 200) }}>{t('Print or save as PDF')}</Button></div></>}
   </Dialog>
 }
 
 const LAYER_INFO: Record<LayerId, [name: string, source: string, coverage: string, from: number]> = {
   airports: ['Airports', 'blue', 'OurAirports. Only airports used by ATLAS', 2], attractions: ['Attractions', 'places', 'Wikidata, in the cities of your trip', 9], stays: ['Stays', 'stays', 'Demonstration places to stay', 9], restaurants: ['Restaurants', 'food', 'OpenStreetMap, sample per city', 9],
   terrain: ['Terrain', 'dem', 'Worldwide elevation, about 30 m', 7], buildings: ['3D buildings', 'osm', 'OpenStreetMap, varies by city', 13], transit: ['Rail lines', 'osm', 'OpenStreetMap tracks, no timetables', 6], night: ['Day and night', 'night', 'Calculated for this moment', 0], graticule: ['Coordinates', 'graticule', 'Every 15 degrees', 0], alternatives: ['Other flight options', 'blue', 'Schematic great circles', 0],
+  rain: ['Rain now', 'rain', 'NASA satellite estimate, some hours old', 0], ferries: ['Ferry routes', 'osm', 'OpenStreetMap routes, no timetables', 5], cycling: ['Cycleways', 'osm', 'OpenStreetMap, varies by city', 11],
 }
 export function LayerPanel() {
   const layers = useAtlas((s) => s.layers), states = useLayers()

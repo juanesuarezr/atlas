@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react'
+import { distanceKm } from '../../domain/geo.ts'
 import { rooms } from '../../domain/budget.ts'
 import { scoreStays } from '../../domain/optimize.ts'
 import { demoStays } from '../../domain/providers.ts'
 import { span } from '../../domain/time.ts'
+import { stopSchedule } from '../../domain/trip.ts'
 import { StayKind, type StayOffer, type Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { t } from '../i18n.ts'
 import { api, patch, run, say, set, useAtlas } from '../store.ts'
 import { theWorld } from '../world/View.tsx'
+import { Outside, searchLinks } from './Market.tsx'
 import { Button, cls, Tabs, Tag, useMoney } from '../ui.tsx'
 
 export function StopTabs({ trip }: { trip: Trip }) {
@@ -20,13 +23,14 @@ const FILTERS: [Filter, string][] = [['privateBath', 'Private bathroom'], ['brea
 export function Stays({ trip }: { trip: Trip }) {
   const { stopId, focusPlace } = useAtlas(), { show } = useMoney()
   const stop = trip.stops.find((s) => s.id === stopId) ?? trip.stops[0]
-  const [on, setOn] = useState<Filter[]>([]), [kind, setKind] = useState(''), [max, setMax] = useState(0), [sort, setSort] = useState<'fit' | 'price'>('fit')
+  const [on, setOn] = useState<Filter[]>([]), [kind, setKind] = useState(''), [max, setMax] = useState(0), [sort, setSort] = useState<'fit' | 'price'>('fit'), [far, setFar] = useState(0)
   const [walks, setWalks] = useState<{ key: string; minutes: Record<string, number> } | null>(null), [busy, setBusy] = useState(false), [area, setArea] = useState<string | null>(null)
   const scored = useMemo(() => (stop ? scoreStays(trip, stop.id, demoStays(city(stop.cityId))) : []), [trip, stop])
   if (!stop) return <p className="empty">{t('Add a destination first.')}</p>
   const c = city(stop.cityId), planned = trip.items.filter((i) => i.stopId === stop.id && i.lat !== undefined).length
+  const sched = stopSchedule(trip).find((s) => s.stop.id === stop.id)!
   const usdc = (amount: number) => show({ amount, currency: 'USD' })
-  const list = scored.filter(({ stay }) => on.every((f) => stay[f]) && (!kind || stay.kind === kind) && (!max || stay.nightly.amount <= max * 100)).sort((a, b) => (sort === 'fit' ? a.adjustedCents - b.adjustedCents : a.stay.nightly.amount - b.stay.nightly.amount))
+  const list = scored.filter(({ stay }) => on.every((f) => stay[f]) && (!kind || stay.kind === kind) && (!max || stay.nightly.amount <= max * 100) && (!far || distanceKm(c, stay) <= far)).sort((a, b) => (sort === 'fit' ? a.adjustedCents - b.adjustedCents : a.stay.nightly.amount - b.stay.nightly.amount))
   const best = scored[0], current = scored.find((s) => s.stay.id === stop.stay?.id), cheap = scored.toSorted((a, b) => a.stayCents - b.stayCents)[0]
   const key = `${stop.id}:${planned}`
   const measure = async () => {
@@ -46,7 +50,8 @@ export function Stays({ trip }: { trip: Trip }) {
     <StopTabs trip={trip} />
     <p className="hint">{planned ? t('Compared against your {n} planned places in {x}: total stay plus the local transport each location would need.', { n: planned, x: c.name }) : t('Add activities in {x} to compare locations against your real plan.', { x: c.name })}</p>
     {best && current && best.stay.id !== current.stay.id && <div className="ask"><p>{t('{a} works out {m} cheaper than {b} once transport is included.', { a: best.stay.name, m: usdc(current.adjustedCents - best.adjustedCents), b: current.stay.name })}{cheap.stay.id !== best.stay.id && ` ${t('{a} has the lowest rate, but moving around adds {m}.', { a: cheap.stay.name, m: usdc(cheap.mobilityCents) })}`}</p></div>}
-    <div className="form"><label>{t('Type')}<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="">{t('Any')}</option>{StayKind.options.map((k) => <option key={k} value={k}>{t(k)}</option>)}</select></label><label>{t('Sort by')}<select value={sort} onChange={(e) => setSort(e.target.value as 'fit')}><option value="fit">{t('Total with transport')}</option><option value="price">{t('Nightly rate')}</option></select></label></div>
+    <div className="form"><label>{t('Type')}<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="">{t('Any')}</option>{StayKind.options.map((k) => <option key={k} value={k}>{t(k)}</option>)}</select></label><label>{t('Sort by')}<select value={sort} onChange={(e) => setSort(e.target.value as 'fit')}><option value="fit">{t('Total with transport')}</option><option value="price">{t('Nightly rate')}</option></select></label><label>{t('Distance to the centre')}<select value={far} onChange={(e) => setFar(+e.target.value)}><option value={0}>{t('Any')}</option>{[1, 2, 5].map((n) => <option key={n} value={n}>{t('Up to {n} km', { n })}</option>)}</select></label></div>
+    <Outside links={searchLinks(c.name, sched.arrive, sched.depart, trip.travelers.length).sleep} note={t('Real prices for your dates')} />
     <label className="slider">{t('Nightly limit')}: <output>{max ? usdc(max * 100) : t('None')}</output><input type="range" min={0} max={Math.ceil(Math.max(...scored.map((s) => s.stay.nightly.amount)) / 100)} value={max} onChange={(e) => setMax(+e.target.value)} /></label>
     <div className="chips">{FILTERS.map(([f, label]) => <button type="button" className="chip" key={f} aria-pressed={on.includes(f)} onClick={() => setOn(on.includes(f) ? on.filter((x) => x !== f) : [...on, f])}>{t(label)}</button>)}</div>
     <p className="hint">{t('Guest ratings are not shown: no review source is connected.')}</p>

@@ -5,7 +5,7 @@ export type Lang = 'en' | 'es'
 let lang: Lang = 'en'
 export const setLang = (l: Lang) => { lang = l; if (typeof document !== 'undefined') document.documentElement.lang = l }
 export const getLang = () => lang
-const ONE: Record<string, string> = { nights: 'night', activities: 'activity', days: 'day', stops: 'stop', connections: 'connection', conflicts: 'conflict', rooms: 'room', offers: 'offer', cities: 'city', destinations: 'destination', noches: 'noche', actividades: 'actividad', 'días': 'día', escalas: 'escala', conflictos: 'conflicto', habitaciones: 'habitación', ofertas: 'oferta', ciudades: 'ciudad', recargas: 'recarga', tramos: 'tramo', minutos: 'minuto' }
+const ONE: Record<string, string> = { nights: 'night', activities: 'activity', days: 'day', stops: 'stop', connections: 'connection', conflicts: 'conflict', rooms: 'room', offers: 'offer', cities: 'city', destinations: 'destination', noches: 'noche', actividades: 'actividad', 'días': 'día', escalas: 'escala', conflictos: 'conflicto', habitaciones: 'habitación', ofertas: 'oferta', ciudades: 'ciudad', recargas: 'recarga', tramos: 'tramo', minutos: 'minuto', changes: 'change', places: 'place', plans: 'plan', transbordos: 'transbordo', lugares: 'lugar', planes: 'plan', elegidos: 'elegido', travellers: 'traveller', viajeros: 'viajero' }
 const ERRORS = ['{x} is locked in place', '{x} is locked', 'No free slot fits {x} in {y}', 'No free slot fits {x}', 'No plausible connection between {x} and {y}', 'No {x} option between these cities', '{x} not found']
 /** Planning rules raise finished English sentences; this finds the template behind one and translates it. */
 export function tError(text: string): string {
@@ -26,6 +26,7 @@ export const date = (iso: string, style: 'short' | 'long' = 'short') => {
   const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', ...o }).format(new Date(iso)).replace('.', '')
   return `${part({ weekday: 'short' })} ${part({ day: 'numeric' })} ${part({ month: 'short' })}${style === 'long' ? ` ${iso.slice(0, 4)}` : ''}`
 }
+export const month = (iso: string) => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', month: 'long' }).format(new Date(iso))
 export const time = (iso: string, tz: string) => new Intl.DateTimeFormat(locale(), { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
 export const num = (n: number) => new Intl.NumberFormat(locale()).format(n)
 export const moneyLocale = () => (lang === 'es' ? 'es-CO' : 'en')

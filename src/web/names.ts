@@ -1,0 +1,14 @@
+import { z } from 'zod'
+import { cities, places } from '../domain/world.ts'
+import type { Lang } from './i18n.ts'
+
+/** Spanish names by city id, only where they differ. */
+const CITY: Record<string, string> = { 'mexico-city': 'Ciudad de México', havana: 'La Habana', 'new-york': 'Nueva York', 'los-angeles': 'Los Ángeles', london: 'Londres', paris: 'París', seville: 'Sevilla', lisbon: 'Lisboa', porto: 'Oporto', rome: 'Roma', florence: 'Florencia', venice: 'Venecia', milan: 'Milán', zurich: 'Zúrich', lucerne: 'Lucerna', geneva: 'Ginebra', amsterdam: 'Ámsterdam', berlin: 'Berlín', munich: 'Múnich', vienna: 'Viena', prague: 'Praga', athens: 'Atenas', istanbul: 'Estambul', cairo: 'El Cairo', 'cape-town': 'Ciudad del Cabo', dubai: 'Dubái', tokyo: 'Tokio', kyoto: 'Kioto', seoul: 'Seúl', hanoi: 'Hanói', 'ho-chi-minh': 'Ciudad Ho Chi Minh', singapore: 'Singapur', sydney: 'Sídney', 'panama-city': 'Ciudad de Panamá', antigua: 'Antigua Guatemala', washington: 'Washington D. C.', 'new-orleans': 'Nueva Orleans', edinburgh: 'Edimburgo', dublin: 'Dublín', brussels: 'Bruselas', bruges: 'Brujas', copenhagen: 'Copenhague', stockholm: 'Estocolmo', reykjavik: 'Reikiavik', krakow: 'Cracovia', nice: 'Niza', naples: 'Nápoles', salzburg: 'Salzburgo', nairobi: 'Nairobi', zanzibar: 'Zanzíbar', amman: 'Amán', delhi: 'Delhi', mumbai: 'Bombay', kathmandu: 'Katmandú', 'da-nang': 'Da Nang y Hoi An', taipei: 'Taipéi', shanghai: 'Shanghái', beijing: 'Pekín' }
+const Names = z.record(z.string(), z.tuple([z.string(), z.string()]))
+const own = new Map([...cities, ...places].map((x) => [x.id, { name: x.name, description: 'description' in x ? x.description : undefined }]))
+/** Names live in the data itself, so the map, the panels and the planning messages all change together. */
+export async function localize(lang: Lang) {
+  for (const c of cities) c.name = (lang === 'es' && CITY[c.id]) || own.get(c.id)!.name
+  const es = lang === 'es' ? await fetch('/places.es.json').then(async (r) => Names.parse(await r.json())).catch(() => null) : null
+  for (const p of places) { const o = own.get(p.id)!; p.name = es?.[p.id]?.[0] || o.name; p.description = es?.[p.id]?.[1] || o.description! }
+}

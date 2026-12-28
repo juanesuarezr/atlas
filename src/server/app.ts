@@ -6,11 +6,16 @@ import { z } from 'zod'
 import { FlightSearch } from '../domain/providers.ts'
 import { flightSearchFor } from '../domain/trip.ts'
 import { FlightOffer, Trip } from '../domain/types.ts'
-import { bundledRates } from '../domain/world.ts'
+import { countryName } from '../domain/planner.ts'
+import { bundledRates, findCity } from '../domain/world.ts'
 import { runAgent } from './agent.ts'
 import { aiStatus, model } from './model.ts'
 import { cacheStats, ProviderError, recent } from './net.ts'
 import { forecast, isochrone, IsochroneQuery, matrix, MatrixQuery, rates, route, RouteQuery } from './open.ts'
+import { along, AlongQuery } from './along.ts'
+import { events } from './events.ts'
+import { departures, TransitQuery } from './transit.ts'
+import { tours } from './viator.ts'
 import { flightProviders, registry, searchFlights } from './registry.ts'
 
 const AgentBody = z.object({ message: z.string().min(1).max(2000), history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(20), trip: Trip.nullable(), saved: z.array(Trip).max(12), view: z.string().max(20), language: z.enum(['en', 'es']) })
@@ -45,9 +50,21 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
     return c.json({ error: 'unexpected' }, 500)
   })
 
-  app.get('/api/status', (c) => c.json({ version: '0.1.0', ai: aiStatus(), providers: registry(), requests: recent(), cache: cacheStats() }))
+  app.get('/api/status', (c) => c.json({ version: '0.2.0', ai: aiStatus(), providers: registry(), requests: recent(), cache: cacheStats() }))
   app.get('/api/rates', async (c) => c.json(await rates()))
   app.get('/api/weather', async (c) => { const q = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(c.req.query()); return c.json(await forecast(q.lat, q.lon)) })
+  app.get('/api/tours', async (c) => {
+    const q = z.object({ city: z.string().max(40), currency: z.string().regex(/^[A-Z]{3}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), key = process.env.VIATOR_API_KEY
+    if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
+    return c.json({ connected: !!key, tours: key ? await tours({ ...q, place: `${place.name}, ${countryName(place.cc)}` }, key) : [] })
+  })
+  app.get('/api/events', async (c) => {
+    const day = z.iso.date(), q = z.object({ city: z.string().max(40), from: day, to: day }).parse(c.req.query()), place = findCity(q.city), key = process.env.TICKETMASTER_API_KEY
+    if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
+    return c.json({ connected: !!key, events: key ? await events({ ...q, lat: place.lat, lon: place.lon }, key) : [] })
+  })
+  app.post('/api/transit', async (c) => c.json(await departures(await body(c, TransitQuery))))
+  app.post('/api/along', async (c) => c.json(await along(await body(c, AlongQuery))))
   app.post('/api/flights', async (c) => c.json(await searchFlights(await body(c, FlightSearch), undefined, c.req.raw.signal)))
   app.post('/api/flights/refresh', async (c) => {
     const { offer, search } = await body(c, z.object({ offer: FlightOffer, search: FlightSearch }))

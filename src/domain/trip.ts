@@ -3,7 +3,7 @@ import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
 import { demoFlights, demoSlice, demoSource, demoStays, expired, flightDates } from './providers.ts'
 import { addDays, clock, diffDays, isOpen, openOn, span, weekday, zonedToUtc } from './time.ts'
-import type { City, FlightOffer, Item, Leg, Mode, Msg, Place, Restaurant, Source, StayOffer, Stop, Trip } from './types.ts'
+import type { City, FlightOffer, Item, Leg, Mode, Msg, Choice, Place, Restaurant, Source, StayOffer, Stop, Trip } from './types.ts'
 import { airports, city, gateway, groundLeg, placeById, restaurantById } from './world.ts'
 
 export class LockedError extends Error {}
@@ -52,6 +52,8 @@ export function legOptions(aId: string, bId: string, date: string): Leg[] {
     if (km < 1200) out.push({ ...base, mode: 'drive', minutes, km: roadKm, price: cents(roadKm * 13 + 6000), perPerson: false, source: src })
     if (km < 900) out.push({ ...base, mode: 'bus', minutes: Math.round(minutes * 1.25 + 25), km: roadKm, price: cents(roadKm * 7 + 600), perPerson: true, source: estimate('ATLAS estimate', 'Assumes a coach service exists. Check operators.') })
   }
+  const ferry = groundLeg('ferry', aId, bId)
+  if (ferry) out.push({ ...base, mode: 'ferry', minutes: ferry.minutes, km: Math.round(km), price: usd(ferry.usd!), perPerson: true, source: estimate('ATLAS estimate', 'Typical crossing and fare. Some ferries run only part of the year.') })
   const ga = gateway(a), gb = gateway(b)
   if (km > 280 && ga.code !== gb.code) {
     const best = demoSlice(ga.code, gb.code, date).filter((o) => o.kind !== 'self').sort((x, y) => x.cents + x.slice.minutes * 25 - y.cents - y.slice.minutes * 25)[0]
@@ -60,7 +62,25 @@ export function legOptions(aId: string, bId: string, date: string): Leg[] {
   }
   return out
 }
-export const legWeight = (l: Leg) => l.price.amount / 100 / (l.perPerson ? 1 : 2) + (l.minutes / 60) * 16
+/** Price per person plus $16 for each hour door to door. */
+export const legWeight = (l: Leg, party = 2) => l.price.amount / 100 / (l.perPerson ? 1 : party) + (l.minutes / 60) * 16
+export type Advice = { leg: Leg; badges: ('Recommended' | 'Cheapest' | 'Fastest')[]; why: Msg }
+/** Every way to get from one city to the next, best first, each with the reason in one sentence. */
+export function adviseLegs(options: Leg[], party = 2): Advice[] {
+  if (!options.length) return []
+  const each = (l: Leg) => l.price.amount / (l.perPerson ? 1 : party), list = options.toSorted((a, b) => legWeight(a, party) - legWeight(b, party))
+  const quick = options.reduce((a, b) => (b.minutes < a.minutes ? b : a)), cheap = options.reduce((a, b) => (each(b) < each(a) ? b : a)), air = options.find((l) => l.mode === 'flight'), land = options.filter((l) => l.mode !== 'flight').sort((a, b) => a.minutes - b.minutes)[0]
+  const why = (l: Leg): Msg => {
+    if (l === quick && l === cheap) return options.length > 1 ? ['The cheapest and the fastest'] : ['The only practical way we know']
+    if (l.mode === 'flight') return !land ? ['No land route: flying is the practical way'] : land.minutes > l.minutes ? ['{x} faster than going by land, airport time included', { x: span(land.minutes - l.minutes) }] : ['Slower than going by land once airport time is counted']
+    if (l.mode === 'drive') return ['Stop wherever you like. One-way rental fees are not included.']
+    if (air && l.minutes <= air.minutes) return ['{x} faster than flying, from centre to centre', { x: span(air.minutes - l.minutes) }]
+    if (air && l.minutes - air.minutes <= 90) return ['Only {x} longer than flying, without airports or luggage limits', { x: span(l.minutes - air.minutes) }]
+    if (l === cheap) return ['The cheapest, {x} longer than the fastest', { x: span(l.minutes - quick.minutes) }]
+    return ['{x} longer than the fastest', { x: span(l.minutes - quick.minutes) }]
+  }
+  return list.map((leg, i) => ({ leg, badges: [...(i ? [] : ['Recommended' as const]), ...(leg === cheap ? ['Cheapest' as const] : []), ...(leg === quick ? ['Fastest' as const] : [])], why: why(leg) }))
+}
 export function defaultLeg(a: string, b: string, date: string, only?: Mode): Leg {
   const opts = legOptions(a, b, date), pool = only && opts.some((o) => o.mode === only) ? opts.filter((o) => o.mode === only) : opts
   if (!pool.length) throw new PlanError(`No plausible connection between ${city(a).name} and ${city(b).name}`)
@@ -186,7 +206,7 @@ export function conflicts(trip: Trip): Conflict[] {
     const names = { a: city(trip.stops[i].cityId).name, b: city(trip.stops[i + 1].cityId).name }
     if (!trip.road || l.mode !== 'drive') return
     if (l.minutes > trip.road.maxDailyMinutes) out.push({ id: `drive-${i}`, severity: 'warn', msg: ['{a} to {b} is {time} of driving, above your {max} daily limit', { ...names, time: span(l.minutes), max: span(trip.road.maxDailyMinutes) }] })
-    if (trip.road.fuel === 'electric' && l.km > trip.road.rangeKm * 0.8) out.push({ id: `ev-${i}`, severity: 'info', msg: ['{a} to {b} needs about {n} charging stops. Charger locations and availability are not checked.', { ...names, n: Math.ceil(l.km / (trip.road.rangeKm * 0.8)) - 1 }] })
+    if (trip.road.fuel === 'electric' && l.km > trip.road.rangeKm * 0.8) out.push({ id: `ev-${i}`, severity: 'info', msg: ['{a} to {b} needs about {n} charging stops. Charger availability is not checked.', { ...names, n: Math.ceil(l.km / (trip.road.rangeKm * 0.8)) - 1 }] })
   })
   return out
 }
@@ -251,6 +271,28 @@ export function itemFrom(p: Place | Restaurant, stopId: string, day: number, sta
     cost: food ? null : allowance ? usd(allowance) : null, costBasis: food ? 'food' : allowance ? 'allowance' : p.fee === 'no' ? 'free' : 'unknown', status: 'planned', locked: false, optional: false, priority: 2, notes: '',
   }
 }
+/** Something picked in the marketplace becomes an activity, tied to the bundled place when there is one. */
+export function itemFromChoice(p: Choice, stopId: string): Item {
+  const known = p.placeId ? (placeById.get(p.placeId) ?? restaurantById.get(p.placeId)) : undefined
+  if (known) return { ...itemFrom(known, stopId, 0, 0), priority: 1 }
+  return { id: uid('item'), stopId, day: 0, start: 0, minutes: p.minutes, title: p.title, category: p.category, url: p.url, lat: p.lat, lon: p.lon, cost: p.cost ?? null, costBasis: p.cost ? 'quote' : p.category === 'restaurant' ? 'food' : 'unknown', status: 'planned', locked: false, optional: false, priority: 1, notes: '' }
+}
+const OUTDOOR = new Set(['beach', 'garden', 'park', 'viewpoint', 'bridge', 'square', 'lake', 'waterfall', 'mountain', 'street', 'historic site', 'zoo', 'theme park', 'monument'])
+export const isOutdoor = (i: { category: string }) => OUTDOOR.has(i.category)
+/** Exchanges the plans of two days in the same stop, times included. */
+export function swapDays(t: Trip, stopId: string, a: number, b: number): Trip {
+  const held = t.items.find((i) => i.stopId === stopId && (i.day === a || i.day === b) && i.locked)
+  if (held) throw new LockedError(`${held.title} is locked`)
+  return stamp({ ...t, items: t.items.map((i) => (i.stopId !== stopId ? i : i.day === a ? { ...i, day: b } : i.day === b ? { ...i, day: a } : i)) })
+}
+/** Where to move the outdoor plans of a rainy day: the driest day with fewer of them, when the swap causes no new conflict. */
+export function drierDay(t: Trip, stopId: string, day: number, rain: (number | null)[]): number | null {
+  const outside = (d: number) => t.items.filter((i) => i.stopId === stopId && i.day === d && isOutdoor(i)).length, now = rain[day]
+  if (now === null || now === undefined || now < 50 || !outside(day)) return null
+  const errors = (x: Trip) => conflicts(x).filter((c) => c.severity === 'error').length, before = errors(t)
+  const fits = (d: number) => { try { return errors(swapDays(t, stopId, day, d)) <= before } catch { return false } }
+  return rain.map((r, d) => ({ r, d })).filter((x): x is { r: number; d: number } => x.r !== null && x.d !== day && x.r <= now - 30 && outside(x.d) < outside(day)).sort((x, y) => x.r - y.r).find((x) => fits(x.d))?.d ?? null
+}
 const EVENING = ['restaurant', 'street', 'square', 'viewpoint', 'bridge', 'theatre', 'opera house', 'landmark', 'monument', 'market']
 /** Published hours, or a cautious 09:00 to 18:00 when they are unknown. For planning only: conflicts never claim a place is closed on a guess. */
 export function visitWindows(i: { placeId?: string }, day: number): [number, number][] | null {
@@ -282,9 +324,11 @@ export function pickStay(t: Pick<Trip, 'stepFree' | 'travelers'>, cityId: string
   const perNight = (s: StayOffer) => Math.ceil(t.travelers.length / s.capacity) * (s.nightly.amount + (s.mandatoryFees?.amount ?? s.nightly.amount * 0.05))
   return (band.length ? band : ok).reduce((a, b) => (perNight(b) < perNight(a) ? b : a))
 }
+/** The airport this trip uses for a city: the traveller's choice, or the usual one. */
+export const airportOf = (t: Pick<Trip, 'airports'>, cityId: string) => t.airports?.[cityId] ?? gateway(city(cityId)).code
 export function flightSearchFor(t: Trip) {
   if (!t.stops.length) return null
-  const home = gateway(city(t.originId)).code, first = gateway(city(t.stops[0].cityId)).code, last = gateway(city(t.stops.at(-1)!.cityId)).code
+  const home = airportOf(t, t.originId), first = airportOf(t, t.stops[0].cityId), last = airportOf(t, t.stops.at(-1)!.cityId)
   const slices = [{ from: home, to: first, date: t.start }]
   if (t.returnHome) slices.push({ from: last, to: home, date: addDays(t.start, t.days - 1) })
   const children = t.travelers.filter((x) => x.type === 'child').length

@@ -37,10 +37,22 @@ export function gateway(c: City): { code: string; km: number } {
   return best
 }
 
-/** Bundled rail or road leg, in either direction. */
-export function groundLeg(kind: 'rail' | 'road', a: string, b: string): Ground | null {
+/** Airports a traveller could use for a city, nearest first. */
+export const airportsNear = (c: City, km = 160) => Object.entries(airports).map(([code, a]) => ({ code, name: a.name, km: Math.round(distanceKm(c, a)) })).filter((a) => a.km <= km && airportTz(a.code)).sort((a, b) => a.km - b.km)
+
+/** Bundled rail, road or ferry leg, in either direction. */
+export function groundLeg(kind: 'rail' | 'road' | 'ferry', a: string, b: string): Ground | null {
   const forward = ground[`${kind}:${a}:${b}`]
   if (forward) return forward
   const back = ground[`${kind}:${b}:${a}`]
   return back ? { ...back, path: back.path?.toReversed() } : null
 }
+
+// Wikidata has no photographed sight for these two
+const photos = new Map<string, Pick<Place, 'name' | 'image' | 'rank'>>([
+  ['punta-cana', { name: 'Playa Bávaro', rank: 0, image: { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Playa_Bavaro_Punta_Cana_-_01.jpg/960px-Playa_Bavaro_Punta_Cana_-_01.jpg', page: 'https://commons.wikimedia.org/wiki/File:Playa_Bavaro_Punta_Cana_-_01.jpg', license: 'CC BY-SA 4.0', artist: 'Oleg Yunakov' } }],
+  ['san-andres', { name: 'San Andrés', rank: 0, image: { url: 'https://upload.wikimedia.org/wikipedia/commons/5/55/Sanandresbeach.jpg', page: 'https://commons.wikimedia.org/wiki/File:Sanandresbeach.jpg', license: 'Public domain', artist: 'Dsvargas' } }],
+])
+for (const p of places) if (p.image && (photos.get(p.cityId)?.rank ?? -1) < p.rank) photos.set(p.cityId, p)
+/** The best-known photographed place stands for its city. */
+export const cityPhoto = (id: string) => photos.get(id)

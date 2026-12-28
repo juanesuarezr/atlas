@@ -3,7 +3,7 @@ import { distanceKm } from './geo.ts'
 import { digits } from './money.ts'
 import { assemble, demoSlice, partyCents, totalMinutes, connections, type SliceOption } from './providers.ts'
 import { addDays, weekday } from './time.ts'
-import { approxHop, conflicts, dayItems, fitNights, flightSearchFor, freeSlot, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
+import { airportOf, approxHop, conflicts, dayItems, fitNights, flightSearchFor, freeSlot, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
 import type { City, Interest, Item, Leg, Msg, Place, Rates, Restaurant, StayOffer, Trip } from './types.ts'
 import { airports, city, gateway, places, restaurants } from './world.ts'
 
@@ -28,7 +28,7 @@ export function pareto<T extends Vec>(list: T[]): T[] {
 
 type Label = Vec & { order: number[]; legs: Leg[]; out?: SliceOption; back?: SliceOption }
 const sliceStrain = (o: SliceOption) => o.stops * 2 + (o.kind === 'self' ? 3 : 0) + (o.overnight ? 3 : 0)
-const legStrain = (l: Leg) => ({ train: 1, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
+const legStrain = (l: Leg) => ({ train: 1, ferry: 1.5, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
 
 /**
  * Multi-objective Held-Karp: labels (cost, minutes, strain) per (visited set, last stop) with dominance pruning.
@@ -37,7 +37,7 @@ const legStrain = (l: Leg) => ({ train: 1, bus: 1.5, drive: 1.5, flight: 2.5 })[
 export function routeFrontier(trip: Trip): { labels: Label[]; explored: number } {
   const n = trip.stops.length, party = trip.travelers.length
   const q = trip.flightLocked ? null : flightSearchFor(trip)
-  const home = gateway(city(trip.originId)).code, end = addDays(trip.start, trip.days - 1)
+  const home = airportOf(trip, trip.originId), end = addDays(trip.start, trip.days - 1)
   const fixedEnds = !!trip.road || (trip.flightLocked && !!trip.flight) || (!q && !!trip.stops.length)
   const slice = (o: SliceOption) => ({ cost: partyCents(o.cents, q!.adults, q!.children, trip.cabin, trip.returnHome ? 2 : 1), minutes: o.slice.minutes, strain: sliceStrain(o) })
   const opts = trip.stops.map((a, i) => trip.stops.map((b, j) => (i === j ? [] : legOptions(a.cityId, b.cityId, trip.start).filter((l) => !trip.road || l.mode === 'drive'))))
@@ -49,7 +49,7 @@ export function routeFrontier(trip: Trip): { labels: Label[]; explored: number }
   for (let i = 0; i < n; i++) {
     if (!allowed(i, 0) || lockedInto.has(i)) continue
     const base: Label = { cost: 0, minutes: 0, strain: 0, order: [i], legs: [] }
-    const outs = q ? demoSlice(home, gateway(city(trip.stops[i].cityId)).code, trip.start) : []
+    const outs = q ? demoSlice(home, airportOf(trip, trip.stops[i].cityId), trip.start) : []
     layer.set(`${1 << i}:${i}`, pareto(outs.length ? outs.map((o) => ({ ...base, ...slice(o), out: o })) : [base]))
   }
   for (let pos = 1; pos < n; pos++) {
@@ -72,7 +72,7 @@ export function routeFrontier(trip: Trip): { labels: Label[]; explored: number }
   const done: Label[] = []
   for (const [key, labels] of layer) {
     const last = +key.split(':')[1]
-    const backs = q && trip.returnHome ? demoSlice(gateway(city(trip.stops[last].cityId)).code, home, end) : []
+    const backs = q && trip.returnHome ? demoSlice(airportOf(trip, trip.stops[last].cityId), home, end) : []
     for (const l of labels) for (const b of backs.length ? backs : [undefined]) {
       const s = b ? slice(b) : { cost: 0, minutes: 0, strain: 0 }
       done.push({ ...l, cost: l.cost + s.cost, minutes: l.minutes + s.minutes, strain: l.strain + s.strain, back: b })
@@ -133,8 +133,8 @@ export function optimizeTrip(trip: Trip, rates: Rates, custom?: Weights): Optimi
     const stops = o.order.map((i) => ({ ...trip.stops[i], stay: o.stays[i] }))
     let flight = trip.flight
     if (!trip.flightLocked && o.out && q) {
-      const slices = [{ ...q.slices[0], to: gateway(city(stops[0].cityId)).code }]
-      if (o.back) slices.push({ ...q.slices[1], from: gateway(city(stops.at(-1)!.cityId)).code })
+      const slices = [{ ...q.slices[0], to: airportOf(trip, stops[0].cityId) }]
+      if (o.back) slices.push({ ...q.slices[1], from: airportOf(trip, stops.at(-1)!.cityId) })
       flight = assemble(o.back ? [o.out, o.back] : [o.out], { ...q, slices })
     }
     const next: Trip = { ...trip, id: uid('trip'), name: `${trip.name.replace(/ · [^·]*$/, '')} · ${strategy}`, stops, legs: o.legs, flight, updatedAt: new Date().toISOString() }

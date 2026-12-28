@@ -9,6 +9,7 @@ const halo = { 'text-halo-color': 'rgba(6,10,12,.85)', 'text-halo-width': 1.3 }
 export const ATTRIBUTION = {
   blue: 'NASA Blue Marble, GIBS',
   satellite: '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (Copernicus Sentinel data), CC BY 4.0',
+  rain: 'NASA GPM IMERG, GIBS',
   osm: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenMapTiles, data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
   dem: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain: Mapzen, USGS, others</a>',
 }
@@ -22,6 +23,7 @@ export function style(): StyleSpecification {
     sources: {
       blue: { type: 'raster', tileSize: 256, maxzoom: 8, tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg'], attribution: ATTRIBUTION.blue },
       satellite: { type: 'raster', tileSize: 256, minzoom: 6, maxzoom: 14, tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], attribution: ATTRIBUTION.satellite },
+      rain: { type: 'raster', tileSize: 256, maxzoom: 6, tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/IMERG_Precipitation_Rate/default/default/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png'], attribution: ATTRIBUTION.rain },
       osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: ATTRIBUTION.osm },
       dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 13, tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution: ATTRIBUTION.dem },
       shade: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 13, tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] },
@@ -41,6 +43,9 @@ export function style(): StyleSpecification {
       vector({ id: 'road-minor', type: 'line', 'source-layer': 'transportation', minzoom: 12, filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'path', 'pedestrian', 'tertiary']]], paint: { 'line-color': COLORS.road, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0, 13.4, 0.5], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 0.4, 17, 5] } }),
       vector({ id: 'road-major', type: 'line', 'source-layer': 'transportation', minzoom: 7, filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]], paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 8, '#d9c9a3', 14, '#6f7a72'], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.12, 12, 0.4, 14, 0.85], 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 7, 0.5, 13, 1.6, 17, 9] } }),
       vector({ id: 'transit', type: 'line', 'source-layer': 'transportation', minzoom: 6, filter: ['in', ['get', 'class'], ['literal', ['rail', 'transit']]], paint: { 'line-color': '#b9d6df', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.16, 12, 0.42], 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.5, 15, 1.6], 'line-dasharray': [3, 1.6] } }),
+      vector({ id: 'ferries', type: 'line', 'source-layer': 'transportation', minzoom: 5, filter: ['==', ['get', 'class'], 'ferry'], layout: { visibility: 'none' }, paint: { 'line-color': COLORS.seaLight, 'line-width': 1.6, 'line-dasharray': [4, 2] } }),
+      vector({ id: 'cycling', type: 'line', 'source-layer': 'transportation', minzoom: 11, filter: ['any', ['==', ['get', 'subclass'], 'cycleway'], ['==', ['get', 'bicycle'], 'designated']], layout: { visibility: 'none' }, paint: { 'line-color': COLORS.moss, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3.5] } }),
+      { id: 'rain', type: 'raster', source: 'rain', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.75 } },
       vector({ id: 'border', type: 'line', 'source-layer': 'boundary', filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': COLORS.paper, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.2, 5, 0.42], 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.4, 6, 1.1] } }),
       { id: 'area', type: 'fill', source: 'area', paint: { 'fill-color': COLORS.seaLight, 'fill-opacity': 0.13, 'fill-outline-color': COLORS.seaLight } },
       vector({ id: 'buildings', type: 'fill-extrusion', 'source-layer': 'building', minzoom: 13.2, filter: ['!=', ['get', 'hide_3d'], true], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 5], 0, '#273130', 60, '#40504d', 200, '#6b7a72'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.2, 0, 14.4, ['coalesce', ['get', 'render_height'], 5]], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.88 } }),

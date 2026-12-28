@@ -1,35 +1,42 @@
 import { budget } from './budget.ts'
 import { distanceKm } from './geo.ts'
-import { convert, major, usd } from './money.ts'
+import { convert, format, major, usd } from './money.ts'
 import { demoSlice, partyCents } from './providers.ts'
 import { addDays } from './time.ts'
-import { defaultLeg, fitNights, pickStay, quoteFlights, uid } from './trip.ts'
+import { defaultLeg, fitNights, freeSlot, itemFromChoice, pickStay, quoteFlights, uid } from './trip.ts'
 import { planStop } from './optimize.ts'
-import { SCHEMA_VERSION, type City, type FlightOffer, type Interest, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
-import { cities, city, gateway } from './world.ts'
+import { SCHEMA_VERSION, type Choice, type City, type FlightOffer, type Interest, type Mode, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
+import { bundledRates, cities, city, gateway } from './world.ts'
 
 export type Constraints = {
   intent: 'trip' | 'explore'; originId: string; cityIds: string[]; region?: string; start: string; days: number; travelers: number; children: number
   budget: Money | null; strict: boolean; interests: Interest[]; road: boolean; maxFlightHours?: number; maxStops?: number; stepFree: boolean
-  assumptions: Msg[]; questions: Msg[]; unsupported: Msg[]
+  assumptions: Msg[]; questions: Msg[]; unsupported: Msg[]; picks?: Choice[]
 }
 
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 const COUNTRY: Record<string, [string[], string]> = {
   CO: [['colombia'], 'Colombia'], MX: [['mexico'], 'Mexico'], CU: [['cuba'], 'Cuba'], DO: [['dominican republic', 'republica dominicana'], 'Dominican Republic'], CR: [['costa rica'], 'Costa Rica'], PE: [['peru'], 'Peru'], EC: [['ecuador'], 'Ecuador'], AR: [['argentina'], 'Argentina'], CL: [['chile'], 'Chile'], BR: [['brazil', 'brasil'], 'Brazil'],
   US: [['united states', 'usa', 'estados unidos'], 'United States'], GB: [['england', 'united kingdom', 'inglaterra', 'uk'], 'United Kingdom'], FR: [['france', 'francia'], 'France'], ES: [['spain', 'espana'], 'Spain'], PT: [['portugal'], 'Portugal'], IT: [['italy', 'italia'], 'Italy'], CH: [['switzerland', 'suiza'], 'Switzerland'], NL: [['netherlands', 'holland', 'holanda'], 'Netherlands'], DE: [['germany', 'alemania'], 'Germany'], AT: [['austria'], 'Austria'], CZ: [['czech', 'chequia'], 'Czechia'], HU: [['hungary', 'hungria'], 'Hungary'], GR: [['greece', 'grecia'], 'Greece'], TR: [['turkey', 'turkiye', 'turquia'], 'Türkiye'],
   MA: [['morocco', 'marruecos'], 'Morocco'], EG: [['egypt', 'egipto'], 'Egypt'], ZA: [['south africa', 'sudafrica'], 'South Africa'], AE: [['emirates', 'emiratos'], 'United Arab Emirates'], JP: [['japan', 'japon'], 'Japan'], KR: [['korea', 'corea'], 'South Korea'], TH: [['thailand', 'tailandia'], 'Thailand'], KH: [['cambodia', 'camboya'], 'Cambodia'], VN: [['vietnam'], 'Vietnam'], SG: [['singapore', 'singapur'], 'Singapore'], ID: [['indonesia'], 'Indonesia'], AU: [['australia'], 'Australia'], NZ: [['new zealand', 'nueva zelanda'], 'New Zealand'],
+  CA: [['canada'], 'Canada'], PA: [['panama'], 'Panama'], GT: [['guatemala'], 'Guatemala'], BO: [['bolivia'], 'Bolivia'], UY: [['uruguay'], 'Uruguay'], IE: [['ireland', 'irlanda'], 'Ireland'], BE: [['belgium', 'belgica'], 'Belgium'], DK: [['denmark', 'dinamarca'], 'Denmark'], SE: [['sweden', 'suecia'], 'Sweden'], NO: [['norway', 'noruega'], 'Norway'], IS: [['iceland', 'islandia'], 'Iceland'], PL: [['poland', 'polonia'], 'Poland'], HR: [['croatia', 'croacia'], 'Croatia'],
+  KE: [['kenya', 'kenia'], 'Kenya'], TZ: [['tanzania'], 'Tanzania'], JO: [['jordan', 'jordania'], 'Jordan'], QA: [['qatar', 'catar'], 'Qatar'], IN: [['india'], 'India'], NP: [['nepal'], 'Nepal'], LK: [['sri lanka'], 'Sri Lanka'], MY: [['malaysia', 'malasia'], 'Malaysia'], LA: [['laos'], 'Laos'], TW: [['taiwan'], 'Taiwan'], HK: [['hong kong sar'], 'Hong Kong'], CN: [['china'], 'China'],
 }
 export const countryName = (cc: string) => COUNTRY[cc]?.[1] ?? cc
 export const REGIONS: Record<string, { words: string[]; cc: string[] }> = {
-  Europe: { words: ['europe', 'europa'], cc: ['GB', 'FR', 'ES', 'PT', 'IT', 'CH', 'NL', 'DE', 'AT', 'CZ', 'HU', 'GR', 'TR'] },
-  'Southeast Asia': { words: ['southeast asia', 'sudeste asiatico'], cc: ['TH', 'KH', 'VN', 'SG', 'ID'] },
-  Asia: { words: ['asia'], cc: ['JP', 'KR', 'TH', 'KH', 'VN', 'SG', 'ID', 'AE'] },
-  'South America': { words: ['south america', 'sudamerica', 'suramerica'], cc: ['CO', 'PE', 'EC', 'AR', 'CL', 'BR'] },
+  Europe: { words: ['europe', 'europa'], cc: ['GB', 'FR', 'ES', 'PT', 'IT', 'CH', 'NL', 'DE', 'AT', 'CZ', 'HU', 'GR', 'TR', 'IE', 'BE', 'DK', 'SE', 'NO', 'IS', 'PL', 'HR'] },
+  'Southeast Asia': { words: ['southeast asia', 'sudeste asiatico'], cc: ['TH', 'KH', 'VN', 'SG', 'ID', 'MY', 'LA'] },
+  Asia: { words: ['asia'], cc: ['JP', 'KR', 'TH', 'KH', 'VN', 'SG', 'ID', 'AE', 'MY', 'LA', 'IN', 'NP', 'LK', 'TW', 'HK', 'CN', 'JO', 'QA'] },
+  'South America': { words: ['south america', 'sudamerica', 'suramerica'], cc: ['CO', 'PE', 'EC', 'AR', 'CL', 'BR', 'BO', 'UY'] },
+  'North America': { words: ['north america', 'norteamerica'], cc: ['US', 'CA', 'MX'] },
+  'Central America': { words: ['central america', 'centroamerica'], cc: ['CR', 'PA', 'GT'] },
   Caribbean: { words: ['caribbean', 'caribe'], cc: ['CU', 'DO'] },
-  Africa: { words: ['africa'], cc: ['MA', 'EG', 'ZA'] },
+  Africa: { words: ['africa'], cc: ['MA', 'EG', 'ZA', 'KE', 'TZ'] },
+  Oceania: { words: ['oceania'], cc: ['AU', 'NZ'] },
 }
-const ALIAS: Record<string, string[]> = { 'new-york': ['nyc', 'nueva york'], 'mexico-city': ['cdmx', 'ciudad de mexico'], bali: ['bali', 'ubud'], london: ['londres'], rome: ['roma'], florence: ['florencia'], venice: ['venecia'], milan: ['milano'], paris: [], tokyo: ['tokio'], kyoto: ['kioto'], lisbon: ['lisboa'], seville: ['sevilla'], prague: ['praga'], vienna: ['viena'], berlin: [], munich: ['munchen'], athens: ['atenas'], istanbul: ['estambul'], marrakech: ['marrakesh'], cairo: ['el cairo'], 'cape-town': ['ciudad del cabo'], seoul: ['seul'], havana: ['la habana'], singapore: ['singapur'], 'san-francisco': ['sf'], geneva: ['ginebra'], zurich: ['zurich'], amsterdam: [], 'san-jose-cr': ['san jose'], rio: ['rio'], 'ho-chi-minh': ['saigon', 'ho chi minh'] }
+const ALIAS: Record<string, string[]> = { 'new-york': ['nyc', 'nueva york'], 'mexico-city': ['cdmx', 'ciudad de mexico'], bali: ['bali', 'ubud'], london: ['londres'], rome: ['roma'], florence: ['florencia'], venice: ['venecia'], milan: ['milano'], paris: [], tokyo: ['tokio'], kyoto: ['kioto'], lisbon: ['lisboa'], seville: ['sevilla'], prague: ['praga'], vienna: ['viena'], berlin: [], munich: ['munchen'], athens: ['atenas'], istanbul: ['estambul'], marrakech: ['marrakesh'], cairo: ['el cairo'], 'cape-town': ['ciudad del cabo'], seoul: ['seul'], havana: ['la habana'], singapore: ['singapur'], 'san-francisco': ['sf'], geneva: ['ginebra'], zurich: ['zurich'], amsterdam: [], 'san-jose-cr': ['san jose'], rio: ['rio'], 'ho-chi-minh': ['saigon', 'ho chi minh'], 'new-orleans': ['nueva orleans'], 'panama-city': ['ciudad de panama'], edinburgh: ['edimburgo'], brussels: ['bruselas'], bruges: ['brujas'], copenhagen: ['copenhague'], stockholm: ['estocolmo'], krakow: ['cracovia'], mallorca: ['mallorca', 'palma'], nice: ['niza'], naples: ['napoles'], salzburg: ['salzburgo'], delhi: ['nueva delhi', 'new delhi'], mumbai: ['bombay'], kathmandu: ['katmandu'], beijing: ['pekin'], 'da-nang': ['da nang', 'hoi an'], iguazu: ['iguazu', 'iguazu falls', 'cataratas'], 'san-andres': ['isla de san andres'], pereira: ['eje cafetero', 'salento'], antigua: ['antigua'], sydney: ['sidney'] }
+// Also ordinary English words, so they count as cities only when written with a capital
+const COMMON_WORDS = new Set(['nice', 'split'])
 const WORDS: Record<Interest, RegExp> = {
   beach: /beach|playa|coast|sea\b/, mountain: /mountain|montan|alps|alpes|ski/, urban: /\bcity break|urban|skyline/, nature: /nature|naturaleza|hik|national park|wildlife/, food: /food|eat|gastronom|cuisine|comida|comer|restaurant/, nightlife: /nightlife|party|clubs|fiesta/, culture: /cultur|museum|art\b|arte|temple/, history: /histor|ancient|ruins/, shopping: /shop|compras/, adventure: /adventur|aventura|trek|surf|diving|backpack|mochil/, family: /family|kids|children|familia|ninos|hijos/, romantic: /romantic|honeymoon|anniversary|luna de miel/, remote: /remote work|digital nomad|work from|coworking|trabaj\w* remoto/,
 }
@@ -38,12 +45,26 @@ const NUM: Record<string, number> = { a: 1, an: 1, one: 1, un: 1, una: 1, two: 2
 const N = `(\\d{1,3}|${Object.keys(NUM).join('|')})`
 const num = (s: string) => NUM[s] ?? +s
 
+/** Shortest loop from home through every city and back, by distance. Exact up to 7 cities, nearest neighbour beyond. */
+export function orderRoute(ids: string[], originId: string): string[] {
+  const home = city(originId), km = (a: string, b: string) => distanceKm(city(a), city(b))
+  if (ids.length > 7) { const left = [...ids], out: string[] = []; let at = originId; while (left.length) { left.sort((a, b) => km(at, a) - km(at, b)); at = left.shift()!; out.push(at) } return out }
+  let best = ids, least = Infinity
+  const walk = (path: string[], left: string[], sum: number) => {
+    if (sum >= least) return
+    if (!left.length) { const total = sum + (path.length ? distanceKm(city(path.at(-1)!), home) : 0); if (total < least) { least = total; best = path } return }
+    for (const id of left) walk([...path, id], left.filter((x) => x !== id), sum + (path.length ? km(path.at(-1)!, id) : distanceKm(home, city(id))))
+  }
+  walk([], ids, 0)
+  return best
+}
+
 /** Deterministic reading of a trip request in English or Spanish. It never guesses silently: every default is returned as an assumption. */
-export function parseRequest(text: string, now = new Date(), home = 'bogota'): Constraints {
+export function parseRequest(text: string, now = new Date(), home = 'bogota', currency = 'USD'): Constraints {
   const s = ` ${plain(text)} `
   const assumptions: Msg[] = [], questions: Msg[] = [], unsupported: Msg[] = []
-  const names = cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), ...(ALIAS[c.id] ?? [])].map((w) => ({ id: c.id, w })))
-  const mentions = [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = s.search(new RegExp(`\\b${w}\\b`)); return at < 0 ? [] : [{ id: names.find((n) => n.w === w)!.id, at, end: at + w.length }] }).sort((a, b) => a.at - b.at)
+  const names = cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), c.id.replace(/-cr$/, '').replaceAll('-', ' '), ...(ALIAS[c.id] ?? [])].map((w) => ({ id: c.id, w })))
+  const mentions = [...new Set(names.map((n) => n.w))].flatMap((w) => { const at = s.search(new RegExp(`\\b${w}\\b`)); return at < 0 || (COMMON_WORDS.has(w) && !new RegExp(`(?<=\\S )\\b${w[0].toUpperCase()}${w.slice(1)}\\b`).test(text)) ? [] : [{ id: names.find((n) => n.w === w)!.id, at, end: at + w.length }] }).sort((a, b) => a.at - b.at)
   const places = [...names.map((n) => n.w), ...Object.values(COUNTRY).flatMap(([w]) => w)].join('|')
   const originHit = mentions.find((m) => /\b(from|desde|leaving|departing|saliendo de)\s+$/.test(s.slice(0, m.at))) ?? mentions.slice(0, 1).find((m) => new RegExp(`^\\s*(to|a|hasta|->|→|-)\\s*(${places})\\b`).test(s.slice(m.end)))
   const originId = originHit?.id ?? home
@@ -76,7 +97,10 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota'): C
     const mult = { k: 1e3, mil: 1e3, m: 1e6, million: 1e6, millones: 1e6 }[amount[3] ?? ''] ?? 1
     const tag = amount[1] || amount[4] || '$'
     const cur = /€|eur/.test(tag) ? 'EUR' : /£|gbp|pound/.test(tag) ? 'GBP' : /cop|pesos/.test(tag) ? 'COP' : /jpy|yen/.test(tag) ? 'JPY' : 'USD'
-    money = major(+clean * mult, cur)
+    // A bare $ is the local peso or dollar when the amount makes sense as a trip budget in it, US dollars otherwise
+    const value = +clean * mult, rate = bundledRates.rates[currency], bare = tag === '$' && !!rate && format({ amount: 0, currency }, 'en').includes('$') && value / rate >= 300
+    money = major(value, bare ? currency : cur)
+    if (tag === '$' && currency !== 'USD') assumptions.push(['Your budget is read as {x}', { x: money.currency }])
   } else assumptions.push(['No budget given, so none is enforced'])
 
   const kids = +(s.match(/(\d+)\s*(?:kids|children|ninos|hijos)/)?.[1] ?? 0)
@@ -89,7 +113,7 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota'): C
   const road = /road ?trip|by car|drive through|driving|en carro|en coche|por carretera/.test(s)
   const cc = Object.entries(COUNTRY).filter(([, [w]]) => w.some((x) => new RegExp(`\\b${x}\\b`).test(s))).map(([k]) => k)
   let region = Object.keys(REGIONS).find((k) => REGIONS[k].words.some((w) => new RegExp(`\\b${w}\\b`).test(s)))
-  if (/formula (1|one)|\bf1\b|concert|festival|world cup|marathon|partido/.test(s)) unsupported.push(['ATLAS has no events calendar connected, so race and event dates are not included'])
+  if (/formula (1|one)|\bf1\b|concert|festival|world cup|marathon|partido/.test(s)) unsupported.push(['Race and event dates are not read from your request. With a Ticketmaster key, each city lists the events on your dates'])
   if (/visa/.test(s)) unsupported.push(['Visa rules are not evaluated. See the official links in Prepare.'])
 
   const explore = /cheapest|where (can|should|could)|destinations|anywhere|find (me )?(warm|cheap|a )|baratos|a donde|adonde/.test(s) || (!cityIds.length && !cc.length)
@@ -97,7 +121,11 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota'): C
   if (!explore && !cityIds.length) {
     // A country becomes its best-matching cities, as many as the days comfortably allow
     const max = Math.max(1, Math.floor((days - 2) / 3.2))
-    cityIds = cities.filter((c) => cc.includes(c.cc) && c.id !== originId).map((c, i) => ({ c, v: c.tags.filter((t) => interests.includes(t as Interest)).length - i * 0.4 })).sort((a, b) => b.v - a.v).slice(0, Math.min(max, 5)).map((x) => x.c.id)
+    const score = (c: City, i: number) => c.tags.filter((t) => interests.includes(t as Interest)).length - i * 0.4
+    // One turn per country, so three countries never become three cities of the first one
+    const turns = cc.map((k) => cities.filter((c) => c.cc === k && c.id !== originId).map((c, i) => ({ c, v: score(c, i) })).sort((a, b) => b.v - a.v).map((x) => x.c.id))
+    const pool = Array.from({ length: 5 }, (_, i) => turns.map((t) => t[i])).flat().filter((id): id is string => !!id).slice(0, Math.min(Math.max(max, Math.min(cc.length, days - 2)), 6))
+    cityIds = cc.length > 1 ? orderRoute(pool, originId) : pool
     if (road && cc.includes('CH') && days >= 9) cityIds = [...new Set([...cityIds, 'milan', 'como'])]
     assumptions.push(['Cities picked for you: {list}. Change them freely.', { list: cityIds.map((id) => city(id).name).join(', ') }])
   }
@@ -149,6 +177,11 @@ export function createTrip(c: Constraints, rates: Rates): Trip {
   for (const [tier, flight] of tries) {
     let next = compose(tier, flight)
     try { next = fitNights(next) } catch { /* shown as a conflict with a fix */ }
+    // What the traveller picked goes in first; suggestions only fill what is left
+    for (const p of c.picks ?? []) {
+      const stop = next.stops.find((s) => s.cityId === p.cityId), item = stop && itemFromChoice(p, stop.id), at = item && freeSlot(next, stop.id, item)
+      if (item) next = { ...next, items: [...next.items, { ...item, ...(at ?? { day: 0, start: 600 }) }] }
+    }
     t = next.stops.reduce((x, s) => planStop(x, s.id), next)
     if (!c.budget || budget(t, rates).total.amount <= c.budget.amount) break
   }
@@ -189,6 +222,34 @@ export function explore(q: ExploreQuery, rates: Rates): Candidate[] {
   }
   const key = { match: (x: Candidate) => -x.score, price: (x: Candidate) => x.total.amount, time: (x: Candidate) => x.hours }[q.sort ?? 'match']
   return out.sort((a, b) => Number(b.within) - Number(a.within) || key(a) - key(b))
+}
+
+// ---------------------------------------------------------------- ready-made routes
+export type Route = { id: string; name: string; cityIds: string[]; days: number; interests: Interest[] }
+export const ROUTES: Route[] = [
+  { id: 'europe', name: 'Great capitals of Europe', cityIds: ['madrid', 'barcelona', 'paris', 'amsterdam', 'berlin'], days: 17, interests: ['culture', 'history', 'food'] },
+  { id: 'italy', name: 'Italy from north to south', cityIds: ['milan', 'venice', 'florence', 'rome', 'naples'], days: 14, interests: ['food', 'history', 'romantic'] },
+  { id: 'central', name: 'Central Europe by train', cityIds: ['berlin', 'prague', 'vienna', 'budapest'], days: 13, interests: ['history', 'culture', 'nightlife'] },
+  { id: 'japan-korea', name: 'Japan and South Korea', cityIds: ['tokyo', 'kyoto', 'osaka', 'busan', 'seoul'], days: 17, interests: ['food', 'culture', 'urban'] },
+  { id: 'southeast-asia', name: 'Southeast Asia, slowly', cityIds: ['bangkok', 'chiang-mai', 'luang-prabang', 'hanoi', 'da-nang', 'siem-reap'], days: 23, interests: ['culture', 'food', 'nature'] },
+  { id: 'andes', name: 'Heart of the Andes', cityIds: ['lima', 'cusco', 'la-paz'], days: 12, interests: ['history', 'mountain', 'adventure'] },
+  { id: 'southern-cone', name: 'Wine, tango and the River Plate', cityIds: ['santiago', 'mendoza', 'buenos-aires', 'montevideo'], days: 14, interests: ['food', 'mountain', 'urban'] },
+  { id: 'colombia', name: 'Colombia and its Caribbean', cityIds: ['medellin', 'cartagena', 'santa-marta', 'san-andres'], days: 14, interests: ['beach', 'nature', 'culture'] },
+  { id: 'alps', name: 'Lakes and peaks of the Alps', cityIds: ['zurich', 'lucerne', 'interlaken', 'geneva', 'lyon'], days: 12, interests: ['mountain', 'nature', 'food'] },
+  { id: 'nordics', name: 'Nordic capitals', cityIds: ['copenhagen', 'stockholm', 'oslo'], days: 10, interests: ['urban', 'nature', 'culture'] },
+  { id: 'east-coast', name: 'East Coast of the United States', cityIds: ['boston', 'new-york', 'washington'], days: 11, interests: ['urban', 'history', 'food'] },
+  { id: 'iberia', name: 'Portugal and southern Spain', cityIds: ['porto', 'lisbon', 'seville', 'granada', 'valencia'], days: 14, interests: ['food', 'history', 'beach'] },
+].filter((r) => r.cityIds.every((id) => cities.some((c) => c.id === id))) as Route[]
+
+export type RouteEstimate = { total: Money; modes: Mode[]; travelMinutes: number }
+/** Order of magnitude for a whole route: demonstration flights, daily costs and the recommended way between cities. */
+export function estimateRoute(ids: string[], days: number, q: Pick<ExploreQuery, 'originId' | 'start' | 'travelers' | 'children'>): RouteEstimate | null {
+  const home = gateway(city(q.originId)).code, party = q.travelers + q.children, nights = splitNights(ids, Math.max(ids.length, days - 1))
+  const fare = (from: string, to: string, date: string) => (from === to ? 0 : Math.min(...demoSlice(from, to, date).filter((x) => x.kind !== 'self').map((x) => partyCents(x.cents, q.travelers, q.children, 'economy', 2))))
+  const legs = ids.slice(1).map((id, i) => defaultLeg(ids[i], id, q.start))
+  const cents = fare(home, gateway(city(ids[0])).code, q.start) + fare(gateway(city(ids.at(-1)!)).code, home, addDays(q.start, days - 1))
+    + ids.reduce((s, id, i) => { const c = city(id); return s + nights[i] * 100 * (c.nightly * 0.9 * Math.ceil(party / 2) + (c.food + c.transit + 8) * party) }, 0) + legs.reduce((s, l) => s + l.price.amount * (l.perPerson ? party : 1), 0)
+  return Number.isFinite(cents) ? { total: { amount: Math.round(cents), currency: 'USD' }, modes: legs.map((l) => l.mode), travelMinutes: legs.reduce((s, l) => s + l.minutes, 0) } : null
 }
 
 export const EXAMPLES: { name: string; prompt: string }[] = [

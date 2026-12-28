@@ -9,6 +9,9 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Valhalla, FOSSGIS server](https://valhalla.openstreetmap.de) | Walking and road routes, travel-time matrix, walking areas, elevation | Real answers in the app | Fair use, OpenStreetMap ODbL |
 | [Open-Meteo](https://open-meteo.com/en/docs) | 14-day forecast, 2023 to 2025 climate averages | Real answers in the app | CC BY 4.0, non-commercial, 10,000 calls a day |
 | [Frankfurter](https://frankfurter.dev) | Reference exchange rates | Real answers in the app | Fair use. Not the rate a card issuer charges |
+| [Transitous](https://transitous.org/sources/) | Train, bus and ferry departures between cities and inside them | Real answers in the app | Non-commercial, credit required. Asks for a contact: set `ATLAS_CONTACT` |
+| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Viewpoints, parks and chargers along a road | Real answers in the app | Fair use, OpenStreetMap ODbL |
+| [Wikivoyage](https://en.wikivoyage.org) | Activities, operators, food and stays in each city page | Bundled, one file per city | CC BY-SA 4.0 |
 | ATLAS Demo | Synthetic flights and stays | Always on | Never real inventory |
 
 ## Ready, needs your key
@@ -16,6 +19,8 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | Provider | Variable | State |
 | --- | --- | --- |
 | [Duffel](https://duffel.com/docs/api/v2/offer-requests/create-offer-request) (flights) | `DUFFEL_ACCESS_TOKEN` | Adapter written from the official documentation and tested with recorded-shape responses. **Not tested against Duffel**, since no token was available. The documentation does not state it plainly, so the adapter assumes `departing_at` is local airport time. |
+| [Viator](https://docs.viator.com/partner-api/technical/) (tours with ratings) | `VIATOR_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Viator.** Free affiliate key. |
+| [Ticketmaster Discovery](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/) (events) | `TICKETMASTER_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Ticketmaster.** Free key, 5,000 calls a day. |
 | Anthropic, OpenAI, Google (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Not tested against these services. The agent was tested with a scripted model and with a real local model. |
 | Any OpenAI-style server (agent) | `ATLAS_AI_PROVIDER=compatible`, `ATLAS_AI_BASE_URL`, `ATLAS_AI_MODEL` | Tested with Ollama and `qwen2.5:3b` |
 
@@ -30,8 +35,14 @@ Default models can be changed with `ATLAS_AI_MODEL`. Keys belong in `.env`, neve
 | [Booking.com Demand API](https://developers.booking.com/demand/docs/getting-started/prerequisites) | Managed Affiliate Partner |
 | [Expedia Rapid](https://developers.expediagroup.com/docs/products/rapid/setup/getting-started) | Partner approval and site review |
 | [Hotelbeds](https://developer.hotelbeds.com/documentation) | Evaluation key with 50 requests a day, then agreement and certification |
+| [Duffel Stays](https://duffel.com/docs/guides/getting-started-with-stays) | Separate approval on top of the flights token |
+| [GetYourGuide](https://partner.getyourguide.com) | Partner approval |
 
-No timetable, toll, charger, review or event source is connected. ATLAS says so where it matters.
+**Google ratings.** Google's [Maps service terms](https://cloud.google.com/maps-platform/terms/maps-service-terms) do not allow its places and ratings beside a map that is not Google's. ATLAS uses another map, so it opens the same search in Google Maps instead of copying the ratings.
+
+Links to Booking.com, GetYourGuide, Tripadvisor and similar sites are plain searches for the city and dates. They are not partnerships and carry no affiliate code.
+
+Toll prices and charger availability are not connected. ATLAS says so where it matters.
 
 ## Adding a flight provider
 

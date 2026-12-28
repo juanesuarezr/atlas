@@ -46,7 +46,7 @@ export const StayOffer = z.object({
 })
 export type StayOffer = z.infer<typeof StayOffer>
 
-export const Mode = z.enum(['train', 'bus', 'drive', 'flight'])
+export const Mode = z.enum(['train', 'bus', 'drive', 'flight', 'ferry'])
 export type Mode = z.infer<typeof Mode>
 export const Leg = z.object({
   mode: Mode, minutes: z.number().int().positive(), km: z.number().nonnegative(), price: Money, perPerson: z.boolean(), transfers: z.number().int().min(0),
@@ -59,8 +59,8 @@ export type Stop = z.infer<typeof Stop>
 
 export const Item = z.object({
   id, stopId: id, day: z.number().int().min(0).max(120), start: z.number().int().min(0).max(1439), minutes: z.number().int().min(5).max(1440),
-  title: z.string().min(1).max(160), category: z.string().max(40), placeId: id.optional(), lat: lat.optional(), lon: lon.optional(),
-  cost: Money.nullable(), costBasis: z.enum(['user', 'allowance', 'free', 'food', 'unknown']),
+  title: z.string().min(1).max(160), url: httpUrl.max(600).optional(), category: z.string().max(40), placeId: id.optional(), lat: lat.optional(), lon: lon.optional(),
+  cost: Money.nullable(), costBasis: z.enum(['user', 'allowance', 'free', 'food', 'quote', 'unknown']),
   status: z.enum(['planned', 'confirmed']), locked: z.boolean(), optional: z.boolean(), priority: z.number().int().min(1).max(3), notes: z.string().max(2000),
 })
 export type Item = z.infer<typeof Item>
@@ -88,7 +88,7 @@ export const Trip = z.object({
   schema: z.literal(SCHEMA_VERSION), id, groupId: id, name: z.string().min(1).max(120), updatedAt: z.string().max(40),
   originId: id, start: isoDate, days: z.number().int().min(1).max(180), returnHome: z.boolean(),
   travelers: z.array(Traveler).min(1).max(12), budget: Money, budgetStrict: z.boolean(), contingencyPct: z.number().int().min(0).max(50),
-  interests: z.array(z.enum(INTERESTS)), stepFree: z.boolean(), cabin: Cabin, foodLevel: z.number().int().min(50).max(300),
+  interests: z.array(z.enum(INTERESTS)), stepFree: z.boolean(), cabin: Cabin, airports: z.record(z.string(), z.string().regex(/^[A-Z]{3}$/)).optional(), foodLevel: z.number().int().min(50).max(300),
   stops: z.array(Stop).max(12), legs: z.array(Leg).max(12), flight: FlightOffer.nullable(), flightLocked: z.boolean(),
   items: z.array(Item).max(600), expenses: z.array(Expense).max(200), paid: z.array(z.string().max(120)).max(400), rejected: z.array(z.string().max(160)).max(200),
   road: Road.nullable(), rationale: z.string().max(600).optional(),
@@ -114,3 +114,7 @@ export type Place = {
 }
 export type Restaurant = { id: string; cityId: string; name: string; lat: number; lon: number; cuisine: string[]; hours: string; diet: string[]; wheelchair?: string; website?: string; reservation?: string }
 export type Rates = { base: 'USD'; date: string; source: Source; rates: Record<string, number> }
+
+/** Something chosen in the marketplace: a bundled place, or a listing or tour from another source. */
+export const Choice = z.object({ cityId: id, title: z.string().min(1).max(160), placeId: id.optional(), lat: lat.optional(), lon: lon.optional(), url: httpUrl.max(600).optional(), minutes: z.number().int().min(5).max(1440).default(90), category: z.string().max(40).default('custom'), cost: Money.optional() })
+export type Choice = z.infer<typeof Choice>

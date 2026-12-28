@@ -6,13 +6,13 @@ import { addDays, clock, span } from './time.ts'
 import { explain, metrics, optimizeDay, optimizeTrip, planStop, scoreStays, appeal, type Alternative } from './optimize.ts'
 import { createTrip, explore, parseRequest, REGIONS } from './planner.ts'
 import { connections, demoStays, rank, RANKINGS, totalMinutes } from './providers.ts'
-import { addStop, approxHop, conflicts, dayItems, fitNights, freeSlot, itemFrom, legOptions, LockedError, moveStop, patchItem, patchStop, PlanError, quoteFlights, removeItem, removeStop, setLeg, stopSchedule, uid } from './trip.ts'
-import { Cabin, INTERESTS, Mode, type FlightOffer, type Item, type Money, type Msg, type Rates, type Trip } from './types.ts'
-import { cities, city, findCity, placeById, places, restaurantById, restaurants } from './world.ts'
+import { addStop, approxHop, conflicts, dayItems, fitNights, freeSlot, itemFrom, itemFromChoice, legOptions, LockedError, moveStop, patchItem, patchStop, PlanError, quoteFlights, removeItem, removeStop, setLeg, stopSchedule, swapDays, uid } from './trip.ts'
+import { Cabin, INTERESTS, Mode, Choice, type FlightOffer, type Item, type Money, type Msg, type Rates, type Trip } from './types.ts'
+import { airportsNear, cities, city, findCity, placeById, places, restaurantById, restaurants } from './world.ts'
 
 export const MODES = ['explore', 'plan', 'compare', 'budget', 'travel'] as const
 export type AppMode = (typeof MODES)[number]
-export const LAYERS = ['airports', 'attractions', 'stays', 'restaurants', 'terrain', 'buildings', 'transit', 'night', 'alternatives', 'graticule'] as const
+export const LAYERS = ['airports', 'attractions', 'stays', 'restaurants', 'terrain', 'buildings', 'transit', 'night', 'alternatives', 'graticule', 'rain', 'ferries', 'cycling'] as const
 export type LayerId = (typeof LAYERS)[number]
 
 export const UiAction = z.discriminatedUnion('type', [
@@ -75,7 +75,8 @@ export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
 
 const constraints = z.object({
   budget: z.number().positive().max(1e12).optional().describe('New total in whole units of the trip currency: 4000 means $4,000'), strict: z.boolean().optional(), days: z.number().int().min(1).max(180).optional(), start: z.iso.date().optional(), travelers: z.number().int().min(1).max(12).optional(),
-  interests: z.array(z.enum(INTERESTS)).optional(), stepFree: z.boolean().optional(), cabin: Cabin.optional(), foodLevel: z.number().int().min(50).max(300).optional().describe('Daily food allowance in percent of the city average'), contingencyPct: z.number().int().min(0).max(50).optional(), originId: cityId.optional(),
+  interests: z.array(z.enum(INTERESTS)).optional(), stepFree: z.boolean().optional(), cabin: Cabin.optional(), returnHome: z.boolean().optional().describe('false for a one-way trip'), foodLevel: z.number().int().min(50).max(300).optional().describe('Daily food allowance in percent of the city average'), contingencyPct: z.number().int().min(0).max(50).optional(), originId: cityId.optional(),
+  airport: z.object({ cityId, code: z.string().regex(/^[A-Z]{3}$/) }).optional().describe('Use another airport for one city'),
 })
 /** Keeps the fare family the traveller had chosen when dates, party or cities change. */
 export function requote(t: Trip): Trip {
@@ -140,18 +141,27 @@ export const COMMANDS = {
     if (!at) throw new PlanError(`No free slot fits ${p.name} in ${city(p.cityId).name}`)
     return { trip: { ...t, items: [...t.items, { ...draft, ...at }], updatedAt: new Date().toISOString() }, result: { itemId: draft.id, day: at.day, start: clock(at.start) } }
   }),
+  addChoice: define('edit', 'Adds a listing or tour found outside the bundled places. Finds a free slot.', Choice, (c, a) => {
+    const t = need(c), s = t.stops.find((x) => x.cityId === a.cityId)
+    if (!findCity(a.cityId) || !s) throw new PlanError(findCity(a.cityId) ? `${city(a.cityId).name} is not part of this trip` : 'Unknown city')
+    const draft = itemFromChoice(a, s.id), at = freeSlot(t, s.id, draft)
+    if (!at) throw new PlanError(`No free slot fits ${a.title} in ${city(a.cityId).name}`)
+    return { trip: { ...t, items: [...t.items, { ...draft, ...at }], updatedAt: new Date().toISOString() }, result: { itemId: draft.id, day: at.day, start: clock(at.start) } }
+  }),
   moveActivity: define('edit', 'Moves an activity to a day and time.', z.object({ itemId, day, start: minutes }), (c, a) => { itemOf(c, a.itemId); return { trip: patchItem(need(c), a.itemId, { day: a.day, start: a.start }), result: 'Moved' } }),
   rescheduleActivity: define('edit', 'Moves an activity to the first slot that works.', z.object({ itemId }), (c, a) => { const t = need(c), i = itemOf(c, a.itemId), at = freeSlot(t, i.stopId, i); if (!at) throw new PlanError(`No free slot fits ${i.title}`); return { trip: patchItem(t, i.id, at), result: at } }),
   removeActivity: define('edit', 'Removes an activity and remembers it as rejected.', z.object({ itemId }), (c, a) => { itemOf(c, a.itemId); return { trip: removeItem(need(c), a.itemId), result: 'Removed' } }),
   lockActivity: define('edit', 'Locks an activity so nothing moves it. Only the traveller can unlock.', z.object({ itemId, locked: z.boolean().default(true) }), (c, a) => { if (c.actor === 'agent' && !a.locked) throw new LockedError('Only the traveller can unlock an activity'); return { trip: patchItem(need(c), a.itemId, { locked: a.locked }), result: 'Done' } }),
   planDays: define('edit', 'Fills free time in a stop with nearby, open places. Keeps existing activities.', z.object({ stopId, perDay: z.number().int().min(1).max(5).default(3) }), (c, a) => { const t = need(c); stopOf(t, a.stopId); const next = planStop(t, a.stopId, a.perDay); return { trip: next, result: { added: next.items.length - t.items.length } } }),
   optimizeDay: define('edit', 'Reorders one day to reduce travel, respecting opening hours and locks.', z.object({ stopId, day }), (c, a) => { const t = need(c), r = optimizeDay(t, a.stopId, a.day); if (!r) throw new PlanError(dayItems(t, a.stopId, a.day).length > 9 ? 'Days with more than 9 activities cannot be ordered exactly' : 'No order of this day respects opening hours and locks'); return { trip: r.trip, result: { minutesSaved: r.saved } } }),
+  swapDays: define('edit', 'Exchanges the plans of two days in one stop, for example to keep outdoor plans away from rain.', z.object({ stopId, a: day, b: day }), (c, a) => ({ trip: swapDays(need(c), a.stopId, a.a, a.b), result: 'Swapped' })),
   updateTripConstraints: define('edit', 'Changes budget, dates, travellers, interests or cabin.', constraints, (c, a) => {
     const t = need(c)
-    let next: Trip = { ...t, budget: a.budget !== undefined ? major(a.budget, t.budget.currency) : t.budget, budgetStrict: a.strict ?? t.budgetStrict, days: a.days ?? t.days, start: a.start ?? t.start, interests: a.interests ?? t.interests, stepFree: a.stepFree ?? t.stepFree, cabin: a.cabin ?? t.cabin, foodLevel: a.foodLevel ?? t.foodLevel, contingencyPct: a.contingencyPct ?? t.contingencyPct, originId: a.originId ?? t.originId, updatedAt: new Date().toISOString() }
+    let next: Trip = { ...t, budget: a.budget !== undefined ? major(a.budget, t.budget.currency) : t.budget, budgetStrict: a.strict ?? t.budgetStrict, days: a.days ?? t.days, start: a.start ?? t.start, interests: a.interests ?? t.interests, stepFree: a.stepFree ?? t.stepFree, cabin: a.cabin ?? t.cabin, returnHome: a.returnHome ?? t.returnHome, foodLevel: a.foodLevel ?? t.foodLevel, contingencyPct: a.contingencyPct ?? t.contingencyPct, originId: a.originId ?? t.originId, updatedAt: new Date().toISOString() }
     if (a.originId && !findCity(a.originId)) throw new PlanError('Unknown city')
     if (a.travelers && a.travelers !== t.travelers.length) next.travelers = Array.from({ length: a.travelers }, (_, i) => t.travelers[i] ?? { id: uid('p'), name: `Traveller ${i + 1}`, type: 'adult' })
-    const reprices = next.days !== t.days || next.start !== t.start || next.cabin !== t.cabin || next.originId !== t.originId || next.travelers.length !== t.travelers.length
+    if (a.airport) { const c = findCity(a.airport.cityId); if (!c || !airportsNear(c).some((x) => x.code === a.airport!.code)) throw new PlanError('That airport does not serve this city'); next.airports = { ...t.airports, [c.id]: a.airport.code } }
+    const reprices = !!a.airport || next.days !== t.days || next.start !== t.start || next.cabin !== t.cabin || next.returnHome !== t.returnHome || next.originId !== t.originId || next.travelers.length !== t.travelers.length
     if (reprices && t.stops.length) next = t.flightLocked || !t.flight ? fitNights(next) : requote(next)
     return { trip: next, result: 'Updated' }
   }),

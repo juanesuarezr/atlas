@@ -3,16 +3,19 @@ import { create } from 'zustand'
 import { diffTrips, execute, interpretEdit, LAYERS, UiAction, type AppMode, type CommandName, type LayerId } from '../domain/commands.ts'
 import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
-import { createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
+import { countryName, createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights } from '../domain/providers.ts'
-import { flightSearchFor, LockedError, PlanError, uid } from '../domain/trip.ts'
-import { Trip, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
-import { bundledRates } from '../domain/world.ts'
+import { localize } from './names.ts'
+import { flightSearchFor, LockedError, PlanError, stopSchedule, uid } from '../domain/trip.ts'
+import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
+import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
+import { bundledRates, cities, city } from '../domain/world.ts'
 import type { AgentEvent } from '../server/agent.ts'
 import type { ProviderReport } from '../server/registry.ts'
 import type { ProviderInfo } from '../server/registry.ts'
 import type { LogEntry } from '../server/net.ts'
-import { setLang, type Lang } from './i18n.ts'
+import { date, setLang, t, type Lang } from './i18n.ts'
+import { addDays } from '../domain/time.ts'
 
 export type Version = { at: string; label: string; trip: Trip }
 export type Panel = 'overview' | 'flights' | 'stay' | 'day' | 'prepare' | 'road'
@@ -21,12 +24,17 @@ export type Status = { version: string; ai: { ready: boolean; name: string; deta
 export type Offers = { key: string; loading: boolean; offers: FlightOffer[]; reports: ProviderReport[]; at: string }
 
 const KEY = 'atlas.v1'
-const Saved = z.object({ trips: z.array(z.unknown()), versions: z.record(z.string(), z.array(z.object({ at: z.string(), label: z.string(), trip: z.unknown() }))).default({}), activeId: z.string().nullable(), lang: z.enum(['en', 'es']).default('en'), quality: z.enum(['high', 'low']).default('high'), layers: z.record(z.string(), z.boolean()).default({}) })
-const defaultLayers: Record<LayerId, boolean> = { airports: true, attractions: true, stays: true, restaurants: false, terrain: true, buildings: true, transit: true, night: true, alternatives: true, graticule: false }
+const Saved = z.object({ trips: z.array(z.unknown()), versions: z.record(z.string(), z.array(z.object({ at: z.string(), label: z.string(), trip: z.unknown() }))).default({}), activeId: z.string().nullable(), lang: z.enum(['en', 'es']).default('en'), quality: z.enum(['high', 'low']).default('high'), currency: z.string().regex(/^[A-Z]{3}$/).optional(), layers: z.record(z.string(), z.boolean()).default({}) })
+const defaultLayers: Record<LayerId, boolean> = { airports: true, attractions: true, stays: true, restaurants: false, terrain: true, buildings: true, transit: true, night: true, alternatives: true, graticule: false, rain: false, ferries: false, cycling: false }
+
+// Where the traveller probably is: the clock knows better than the language, and neither needs a permission or a network call
+const near = cities.find((c) => c.tz === Intl.DateTimeFormat().resolvedOptions().timeZone)
+export const HOME = near?.id ?? 'bogota'
+const localCurrency = currencyOf(near?.cc ?? new Intl.Locale(navigator.language).region)
 
 /** Reads saved trips one by one. Anything unreadable is set aside, never deleted. */
 function load() {
-  const out = { trips: {} as Record<string, Trip>, versions: {} as Record<string, Version[]>, activeId: null as string | null, lang: (navigator.language.startsWith('es') ? 'es' : 'en') as Lang, quality: 'high' as 'high' | 'low', layers: defaultLayers, damaged: 0 }
+  const out = { trips: {} as Record<string, Trip>, versions: {} as Record<string, Version[]>, activeId: null as string | null, lang: (navigator.language.startsWith('es') ? 'es' : 'en') as Lang, quality: 'high' as 'high' | 'low', currency: localCurrency, layers: defaultLayers, damaged: 0 }
   const raw = localStorage.getItem(KEY)
   if (!raw) return out
   try {
@@ -34,7 +42,7 @@ function load() {
     for (const x of s.trips) { const t = Trip.safeParse(migrate(x)); if (t.success) out.trips[t.data.id] = t.data; else out.damaged++ }
     for (const [id, list] of Object.entries(s.versions)) if (out.trips[id]) out.versions[id] = list.flatMap((v) => { const t = Trip.safeParse(migrate(v.trip)); return t.success ? [{ ...v, trip: t.data }] : [] })
     out.activeId = s.activeId && out.trips[s.activeId] ? s.activeId : (Object.keys(out.trips)[0] ?? null)
-    out.lang = s.lang; out.quality = s.quality
+    out.lang = s.lang; out.quality = s.quality; out.currency = s.currency ?? localCurrency
     out.layers = Object.fromEntries(LAYERS.map((l) => [l, s.layers[l] ?? defaultLayers[l]])) as Record<LayerId, boolean>
   } catch { out.damaged++ }
   if (out.damaged) localStorage.setItem(`${KEY}.damaged.${Date.now()}`, raw)
@@ -47,16 +55,16 @@ export type LiveRoad = { minutes: number; km: number; path: LngLat[]; hasToll: b
 export type State = {
   trips: Record<string, Trip>; versions: Record<string, Version[]>; activeId: string | null; past: Trip[]; future: Trip[]
   mode: AppMode; panel: Panel; stopId: string | null; day: number; focusPlace: string | null; highlight: string | null
-  request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null
+  request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null
   proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
-  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; roads: Record<string, LiveRoad>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean } | null; saveError: boolean; savedAt: string | null
+  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
-  request: null, exploring: null, hovered: null, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
-  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, roads: {}, undocked: false, saveError: false, savedAt: null,
+  request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
+  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
 const get = useAtlas.getState
@@ -69,12 +77,12 @@ export const say = (text: string, extra: { undo?: boolean; bad?: boolean } = {})
 function persist() {
   const s = get()
   try {
-    localStorage.setItem(KEY, JSON.stringify({ trips: Object.values(s.trips), versions: s.versions, activeId: s.activeId, lang: s.lang, quality: s.quality, layers: s.layers }))
+    localStorage.setItem(KEY, JSON.stringify({ trips: Object.values(s.trips), versions: s.versions, activeId: s.activeId, lang: s.lang, quality: s.quality, currency: s.currency, layers: s.layers }))
     set({ saveError: false, savedAt: new Date().toISOString() })
   } catch { set({ saveError: true }) }
 }
 let timer: ReturnType<typeof setTimeout> | undefined
-useAtlas.subscribe((s, p) => { if (s.trips !== p.trips || s.versions !== p.versions || s.activeId !== p.activeId || s.lang !== p.lang || s.quality !== p.quality || s.layers !== p.layers) { clearTimeout(timer); timer = setTimeout(persist, 250) } })
+useAtlas.subscribe((s, p) => { if (s.trips !== p.trips || s.versions !== p.versions || s.activeId !== p.activeId || s.lang !== p.lang || s.quality !== p.quality || s.currency !== p.currency || s.layers !== p.layers) { clearTimeout(timer); timer = setTimeout(persist, 250) } })
 addEventListener('pagehide', () => { clearTimeout(timer); persist() })
 
 // ---------------------------------------------------------------- trips
@@ -82,7 +90,7 @@ export function commit(trip: Trip) {
   const s = get(), before = s.trips[trip.id]
   set({ trips: { ...s.trips, [trip.id]: trip }, past: before ? [...s.past, before].slice(-60) : [], future: [], activeId: trip.id })
 }
-export function open(id: string) { if (get().trips[id]) set({ activeId: id, past: [], future: [], stopId: null, day: 0, panel: 'overview', offers: null, proposal: null, request: null, exploring: null }) }
+export function open(id: string) { if (get().trips[id]) set({ activeId: id, past: [], future: [], stopId: null, day: 0, panel: 'overview', offers: null, proposal: null, request: null, exploring: null, visiting: null }) }
 export function add(trip: Trip) { commit(trip); open(trip.id) }
 export function undo() { const s = get(), t = active(), p = s.past.at(-1); if (t && p) set({ trips: { ...s.trips, [t.id]: p }, past: s.past.slice(0, -1), future: [t, ...s.future] }) }
 export function redo() { const s = get(), t = active(), n = s.future[0]; if (t && n) set({ trips: { ...s.trips, [t.id]: n }, past: [...s.past, t], future: s.future.slice(1) }) }
@@ -110,6 +118,35 @@ export function run(name: CommandName, args: Record<string, unknown> = {}): unkn
   }
 }
 export function patch(change: Partial<Trip>) { const t = active(); if (!t) return; const r = Trip.safeParse({ ...t, ...change, updatedAt: new Date().toISOString() }); if (r.success) commit(r.data); else say('That value is not valid.', { bad: true }) }
+
+export async function speak(lang: Lang) { setLang(lang); set({ lang }); await localize(lang); set((s) => ({ named: s.named + 1 })) }
+void speak(boot.lang)
+
+// ---------------------------------------------------------------- marketplace
+export function defaultRequest(): Constraints {
+  const s = get(), t = active()
+  if (t) return { intent: 'explore', originId: t.originId, cityIds: [], start: t.start, days: t.days, travelers: t.travelers.filter((x) => x.type === 'adult').length || 1, children: t.travelers.filter((x) => x.type === 'child').length, budget: t.budget, strict: false, interests: t.interests, road: false, stepFree: t.stepFree, assumptions: [], questions: [], unsupported: [] }
+  let budget = usd(2000)
+  try { budget = rounded(convert(budget, s.currency, s.rates)) } catch { /* no rate for this currency: dollars stay dollars */ }
+  return { intent: 'explore', originId: HOME, cityIds: [], start: addDays(new Date().toISOString().slice(0, 10), 75), days: 10, travelers: 1, children: 0, budget, strict: false, interests: [], road: false, stepFree: false, assumptions: [], questions: [], unsupported: [] }
+}
+/** Opens Explore with what the traveller had there, or a fresh search. */
+export function browse() { const s = get(), c = s.request ?? defaultRequest(); set({ mode: 'explore', visiting: null, stopId: null, request: c, ...(c.intent === 'explore' && !s.exploring ? { exploring: exploreFrom(c) } : {}) }) }
+/** Opens the page of a city. */
+export const visit = (id: string) => set((s) => ({ mode: 'explore', visiting: id, hovered: id, focusPlace: null, stopId: null, request: s.request ?? defaultRequest() }))
+export const editDraft = (p: Partial<Constraints>) => set((s) => ({ request: { ...(s.request ?? defaultRequest()), ...p } }))
+export const inTrip = (trip: Trip | null, cityId: string) => trip?.stops.find((x) => x.cityId === cityId)
+/** Adds something from the marketplace to the open trip when it visits that city, or to the route being put together. */
+export function choose(p: Choice) {
+  const trip = active(), draft = get().request?.cityIds ?? [], stop = inTrip(trip, p.cityId)
+  if (trip && stop && !draft.includes(p.cityId)) {
+    const r = p.placeId ? run('addActivity', { placeId: p.placeId }) : run('addChoice', p)
+    if (r) { const { day, start } = r as { day: number; start: string }; say(t('{x} is in your trip: {d}, {time}', { x: p.title, d: date(addDays(stopSchedule(trip).find((s) => s.stop.id === stop.id)!.arrive, day)), time: start })) }
+    return
+  }
+  const picks = get().request?.picks ?? [], had = picks.some((x) => x.title === p.title && x.cityId === p.cityId)
+  editDraft({ cityIds: [...new Set([...draft, p.cityId])].slice(0, 9), picks: had ? picks.filter((x) => x.title !== p.title || x.cityId !== p.cityId) : [...picks, p].slice(0, 60) })
+}
 
 // ---------------------------------------------------------------- interface actions (validated, used by the agent and the panels)
 type Performer = (a: UiAction) => void
@@ -174,12 +211,14 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
     if (optimize) set({ mode: 'compare' })
     return
   }
-  const c = parseRequest(text, new Date(), trip?.originId)
-  if (c.intent === 'explore') set({ mode: 'explore', request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
-  else set({ mode: 'explore', request: c, exploring: null })
+  const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
+  if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
+  else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
 export function build(c: Constraints) {
-  try { add(createTrip(c, get().rates)); set({ mode: 'plan', request: null, exploring: null }); saveVersion('First draft') } catch (e) { say(readable(e) ?? (e instanceof RangeError ? 'There are fewer nights than destinations. Add days or remove a city.' : 'This trip could not be built.'), { bad: true }); if (!readable(e) && !(e instanceof RangeError)) console.error(e) }
+  const places = [...new Set(c.cityIds.map((x) => t(countryName(city(x).cc))))], ends = [c.cityIds[0], c.cityIds.at(-1)!].map((x) => city(x).name)
+  const name = t('{x}, {n} days', { x: places.length > 3 ? ends.join(' → ') : new Intl.ListFormat(get().lang).format(places), n: c.days })
+  try { add({ ...createTrip(c, get().rates), name: name.slice(0, 120) }); set({ mode: 'plan', request: null, exploring: null, visiting: null }); saveVersion('First draft') } catch (e) { say(readable(e) ?? (e instanceof RangeError ? 'There are fewer nights than destinations. Add days or remove a city.' : 'This trip could not be built.'), { bad: true }); if (!readable(e) && !(e instanceof RangeError)) console.error(e) }
 }
 
 let talking: AbortController | undefined

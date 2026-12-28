@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { digits, major } from '../../domain/money.ts'
 import { span } from '../../domain/time.ts'
+import type { LngLat } from '../../domain/geo.ts'
+import type { Sight } from '../../server/along.ts'
 import { conflicts } from '../../domain/trip.ts'
 import type { Leg, Road, Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { num, t } from '../i18n.ts'
-import { api, commit, patch, say, set, useAtlas, type LiveRoad } from '../store.ts'
+import { api, commit, patch, run, say, set, useAtlas, type LiveRoad } from '../store.ts'
 import { legPath, roadKey, theWorld } from '../world/View.tsx'
 import { Button, SourceNote, Stepper, Tag, useMoney } from '../ui.tsx'
 import { Conflicts } from './Plan.tsx'
@@ -51,10 +53,19 @@ export function RoadView({ trip }: { trip: Trip }) {
     </div>
     <div className="row"><label className="check"><input type="checkbox" checked={r.avoidTolls} onChange={(e) => edit({ avoidTolls: e.target.checked })} />{t('Avoid tolls')}</label><label className="check"><input type="checkbox" checked={r.avoidFerries} onChange={(e) => edit({ avoidFerries: e.target.checked })} />{t('Avoid ferries')}</label></div>
     <Button kind="primary" disabled={busy || !pairs.length} onClick={measure}>{busy ? t('Measuring roads') : t('Measure real roads')}</Button>
-    <ol className="roads">{pairs.map(({ l, i, a, b }) => { const live = roads[roadKey(a.id, b.id)], p = legPath(trip, i, roads); return <li key={i}><div className="row spread"><strong>{a.name} → {b.name}</strong><Tag type={l.source.dataType} /></div><small>{num(Math.round(l.km))} km, {span(l.minutes)}{live?.hasToll && `, ${t('has tolls')}`}{live?.hasFerry && `, ${t('includes a ferry')}`}{p.schematic && `. ${t('Shown dashed: road not measured yet')}`}</small>{live?.elevation && live.elevation.length > 4 && <Profile data={live.elevation} />}<Button onClick={() => theWorld()?.fit(p.path)}>{t('Show')}</Button></li> })}</ol>
+    <ol className="roads">{pairs.map(({ l, i, a, b }) => { const live = roads[roadKey(a.id, b.id)], p = legPath(trip, i, roads); return <li key={i}><div className="row spread"><strong>{a.name} → {b.name}</strong><Tag type={l.source.dataType} /></div><small>{num(Math.round(l.km))} km, {span(l.minutes)}{live?.hasToll && `, ${t('has tolls')}`}{live?.hasFerry && `, ${t('includes a ferry')}`}{p.schematic && `. ${t('Shown dashed: road not measured yet')}`}</small>{live?.elevation && live.elevation.length > 4 && <Profile data={live.elevation} />}<Button onClick={() => theWorld()?.fit(p.path)}>{t('Show')}</Button>{live && <Sights path={live.path} cityId={b.id} electric={r.fuel === 'electric'} />}</li> })}</ol>
     {pairs[0] && <SourceNote source={pairs[0].l.source} />}
-    <p className="hint">{t('Toll prices, vignettes and charger locations are not connected, so they are never estimated.')} {cur !== 'USD' && t('Prices above are assumptions you can edit.')}</p>
+    <p className="hint">{t('Toll prices and vignettes are not connected, so they are never estimated.')} {cur !== 'USD' && t('Prices above are assumptions you can edit.')}</p>
   </>
+}
+
+/** Stops worth making on this stretch, in driving order. */
+function Sights({ path, cityId, electric }: { path: LngLat[]; cityId: string; electric: boolean }) {
+  const [list, setList] = useState<Sight[] | null>(null), [busy, setBusy] = useState(false)
+  const look = async () => { setBusy(true); try { const n = Math.min(40, path.length), pick = Array.from({ length: n }, (_, i) => path[Math.round((i * (path.length - 1)) / (n - 1))]); setList(await api<Sight[]>('along', { path: pick, charging: electric })) } catch (e) { say((e as Error).message, { bad: true }) } finally { setBusy(false) } }
+  if (!list) return <Button disabled={busy} onClick={look}>{busy ? t('Looking along the road') : electric ? t('Viewpoints, parks and chargers') : t('Viewpoints and parks on the way')}</Button>
+  if (!list.length) return <p className="empty">{t('Nothing mapped beside this road.')}</p>
+  return <><ul className="lines">{list.map((x) => <li key={x.id}><button type="button" onClick={() => theWorld()?.go({ center: [x.lon, x.lat], zoom: 13, pitch: 50 })}>{x.name || t('Charging station')}<small>{t(x.kind)}, {t('km {n}', { n: x.km })}</small></button>{x.kind !== 'charger' && <Button onClick={() => run('addChoice', { cityId, title: x.name, lat: x.lat, lon: x.lon, url: x.url, minutes: 30, category: 'viewpoint' })}>{t('Add')}</Button>}</li>)}</ul><p className="source">{t('© OpenStreetMap contributors (ODbL). Charger availability is not known.')}</p></>
 }
 
 function Profile({ data }: { data: [number, number][] }) {

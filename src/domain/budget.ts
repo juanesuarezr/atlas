@@ -42,10 +42,11 @@ export function budget(trip: Trip, rates: Rates): Budget {
     const airportHops = trip.flight && (i === 0 ? 1 : 0) + (i === trip.stops.length - 1 && trip.returnHome ? 1 : 0)
     if (airportHops) add({ id: `transfer-${s.id}`, category: 'airport transfers', stopId: s.id, label: ['Airport transfers, {city}', { city: c.name }], original: usd(Math.max(6, c.transit * 2) * airportHops * party), dataType: 'estimated', state: 'estimated' })
     const leg = trip.legs[i]
-    if (leg && !trip.road) add({ id: `leg-${s.id}`, category: 'ground transport', stopId: s.id, label: ['{a} to {b}', { a: c.name, b: city(trip.stops[i + 1].cityId).name }], original: times(leg.price, leg.perPerson ? party : 1), dataType: leg.source.dataType, state: 'estimated' })
+    // The time of a ground leg can be measured or scheduled; its price is always an ATLAS estimate
+    if (leg && !trip.road) add({ id: `leg-${s.id}`, category: 'ground transport', stopId: s.id, label: ['{a} to {b}', { a: c.name, b: city(trip.stops[i + 1].cityId).name }], original: times(leg.price, leg.perPerson ? party : 1), dataType: leg.mode === 'flight' ? leg.source.dataType : 'estimated', state: 'estimated' })
   })
   for (const i of trip.items) if (i.cost && i.costBasis !== 'food') {
-    add({ id: `item-${i.id}`, category: 'activities', stopId: i.stopId, label: [i.title], original: times(i.cost, party), dataType: i.costBasis === 'user' ? 'user' : 'estimated', state: i.status === 'confirmed' ? 'confirmed' : 'estimated' })
+    add({ id: `item-${i.id}`, category: 'activities', stopId: i.stopId, label: [i.title], original: times(i.cost, party), dataType: i.costBasis === 'user' ? 'user' : i.costBasis === 'quote' ? 'cached' : 'estimated', state: i.status === 'confirmed' ? 'confirmed' : 'estimated' })
   }
   if (trip.road) {
     const r = trip.road, km = trip.legs.reduce((s, l) => s + l.km, 0), nights = trip.stops.reduce((s, x) => s + x.nights, 0)

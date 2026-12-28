@@ -1,6 +1,6 @@
 # Progress
 
-Version 0.1.0, first local release. 27 December 2026.
+Version 0.2.0, the travel market. 27 December 2026. Not published anywhere.
 
 | Milestone | State | Notes |
 | --- | --- | --- |
@@ -8,17 +8,18 @@ Version 0.1.0, first local release. 27 December 2026.
 | 1 The world | Done | Globe, camera, markers, lifted arcs, 10 layers |
 | 2 Demonstration trip | Done | Bogotá, Tokyo, Kyoto, Osaka, Bogotá and four more samples |
 | 3 Planning engine | Done | Editing, conflicts, budget, exact optimizer, scenarios |
-| 4 AI | Done | 39 tools, proposals, checked with one real local model |
-| 5 Providers | Partly | Valhalla, Open-Meteo and Frankfurter are live. Duffel is written but untested with a real token. No live accommodation |
+| 4 AI | Done | 41 tools, proposals, checked with one real local model |
+| 5 Providers | Partly | Valhalla, Open-Meteo, Frankfurter, Transitous and Overpass are live. Duffel, Viator and Ticketmaster are written but untested with real keys. No live accommodation |
 | 6 City exploration | Done | Buildings, stays, places, real walking routes, matrix and walking areas |
 | 7 Cinematic preview | Done | Whole trip or one day, image and video capture |
-| 8 Expanded planning | Mostly | Explore, flexible dates, road trips, weather, preparation. No tolls, chargers or timetables |
+| 8 Expanded planning | Mostly | Explore, flexible dates, road trips, weather, preparation, timetables. No toll prices |
 | 9 Release quality | Done | Browser, accessibility and small-screen checks, measurements, documentation |
+| 10 Travel market | Done | City pages, 12 ready routes, travel advice for each leg, your currency, files, new map layers |
 
 ## Next
 
-1. Put a Duffel test token in `.env`, run a real search, fix what differs, and let the optimizer use those offers.
-2. Apply to one accommodation program, starting with the Hotelbeds evaluation key, and add the stays API route.
-3. Add public transport from open GTFS feeds, beginning with one city.
-4. Test on Safari, Firefox, a real phone and with a screen reader.
-5. Before publishing: choose the repository owner, add a security contact, and run a dependency review again.
+1. Add the keys that are free to get (Duffel test, Viator, Ticketmaster), run real searches and fix what differs.
+2. Connect Claude, ChatGPT and Gemini as simply as possible.
+3. Choose a host. Then accounts, sync and sharing.
+4. Decide whether ATLAS will charge. Transitous, Open-Meteo and the public Valhalla server are for non-commercial or fair use, so a paid version needs paid sources.
+5. Test on Safari, Firefox, a real phone and with a screen reader.

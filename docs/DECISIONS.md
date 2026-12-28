@@ -16,3 +16,7 @@
 | 12 | Balanced prefers plans inside the budget | A better plan you cannot pay for is not better | The unrestricted plans remain in the chart |
 | 13 | MIT for the code | Simple and compatible with every runtime dependency | No patent grant, unlike Apache-2.0 |
 | 14 | No visa evaluation | It depends on nationality and purpose and changes often. ATLAS links to official pages with the date checked. | The traveller must read them |
+| 15 | City recommendations come from Wikivoyage, with outbound searches to the big platforms | Open licence, worldwide, no key. Google forbids its ratings beside another map; the others need approval. | Text in English, no scores without a Viator key |
+| 16 | Transitous for timetables | One open service for many countries. Per-country feeds would be a project of their own. | Non-commercial. A paid product needs another source |
+| 17 | The display currency follows the browser's region | Nobody should convert by hand. Original currencies stay in the trip. | A traveller abroad with a foreign browser changes it once |
+| 18 | Booking files stay in the browser (IndexedDB) | They hold personal data, so they never reach a server | Not included in exports, lost with the site data |

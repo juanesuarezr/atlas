@@ -1,23 +1,22 @@
-import { ArrowDown, ArrowUp, BedDouble, Bus, Car, CalendarDays, FileText, Lock, LockOpen, Plane, TrainFront, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, BedDouble, CalendarDays, ChevronDown, Compass, FileText, Lock, LockOpen, Plane, Trash2, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
-import { legOptions, conflicts, days, stopSchedule, type Conflict } from '../../domain/trip.ts'
+import { conflicts, days, setLeg, stopSchedule, type Conflict } from '../../domain/trip.ts'
 import type { CommandName } from '../../domain/commands.ts'
 import { connections, totalMinutes } from '../../domain/providers.ts'
 import { countryName } from '../../domain/planner.ts'
-import { span } from '../../domain/time.ts'
-import type { Mode, Trip } from '../../domain/types.ts'
+import { clock, span } from '../../domain/time.ts'
+import type { Trip } from '../../domain/types.ts'
 import { cities, city } from '../../domain/world.ts'
 import { date, t } from '../i18n.ts'
-import { patch, run, set, useAtlas } from '../store.ts'
+import { commit, patch, run, set, useAtlas, visit } from '../store.ts'
 import { Button, cls, Icon, Stepper, Tabs, Tag, Text, useMoney } from '../ui.tsx'
 import { DayView } from './Day.tsx'
+import { MODE_ICON, MODE_NAME } from './icons.ts'
+import { Ways } from './Ways.tsx'
 import { Flights } from './Flights.tsx'
 import { Prepare } from './Prepare.tsx'
 import { RoadView } from './Road.tsx'
 import { Stays } from './Stays.tsx'
-
-export const MODE_ICON = { train: TrainFront, bus: Bus, drive: Car, flight: Plane } as const
-export const MODE_NAME: Record<Mode, string> = { train: 'Train', bus: 'Bus', drive: 'Car', flight: 'Flight' }
 
 export function Conflicts({ list }: { list: Conflict[] }) {
   if (!list.length) return null
@@ -40,7 +39,7 @@ export function Plan({ trip }: { trip: Trip }) {
 }
 
 function Overview({ trip }: { trip: Trip }) {
-  const { show } = useMoney(), [view, setView] = useState<'route' | 'calendar'>('route'), [drag, setDrag] = useState<string | null>(null)
+  const { about } = useMoney(), [way, setWay] = useState<string | null>(null), [view, setView] = useState<'route' | 'calendar'>('route'), [drag, setDrag] = useState<string | null>(null)
   const sched = useMemo(() => stopSchedule(trip), [trip]), problems = useMemo(() => conflicts(trip), [trip])
   const drop = (e: DragEvent, to: number) => { e.preventDefault(); if (drag) run('moveDestination', { stopId: drag, position: to }); setDrag(null) }
   return <>
@@ -48,16 +47,16 @@ function Overview({ trip }: { trip: Trip }) {
     {trip.rationale && <p className="hint">{trip.rationale}</p>}
     <Conflicts list={problems.filter((c) => c.severity !== 'info').slice(0, 6)} />
     {view === 'calendar' ? <Calendar trip={trip} /> : <ol className="stops">
-      {trip.flight && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{city(trip.originId).name} → {sched[0]?.city.name}, {connections(trip.flight) ? t('{n} connections in total', { n: connections(trip.flight) }) : t('nonstop')}, {show(trip.flight.price)}</button><Tag type={trip.flight.source.dataType} /></li>}
+      {trip.flight && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{city(trip.originId).name} → {sched[0]?.city.name}, {connections(trip.flight) ? t('{n} connections in total', { n: connections(trip.flight) }) : t('nonstop')}, {about(trip.flight.price)}</button><Tag type={trip.flight.source.dataType} /></li>}
       {sched.map((s, i) => {
-        const leg = trip.legs[i], opts = leg ? legOptions(s.city.id, sched[i + 1].city.id, trip.start) : []
-        const L = leg && MODE_ICON[leg.mode], stop = s.stop, activities = trip.items.filter((x) => x.stopId === stop.id).length
+        const leg = trip.legs[i], L = leg && MODE_ICON[leg.mode], stop = s.stop, activities = trip.items.filter((x) => x.stopId === stop.id).length
         return [
           <li key={stop.id} className={cls('stop', drag === stop.id && 'dragging')} draggable={!stop.locked} onDragStart={(e) => { setDrag(stop.id); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
             <button type="button" className="stop-name" onClick={() => set({ stopId: stop.id, day: 0, panel: 'day' })}><strong>{s.city.name}</strong><small>{t(countryName(s.city.cc))}. {date(s.arrive)} → {date(s.depart)}</small></button>
             <Stepper label={t('Nights in {x}', { x: s.city.name })} value={stop.nights} min={1} max={60} unit={t('nights')} onChange={(nights) => run('setNights', { stopId: stop.id, nights })} />
-            <button type="button" className="stop-stay" onClick={() => set({ stopId: stop.id, panel: 'stay', focusPlace: null })}><BedDouble size={14} aria-hidden /> {stop.stay ? `${stop.stay.name}, ${show(stop.stay.nightly)}` : t('Choose a place to stay')}</button>
+            <button type="button" className="stop-stay" onClick={() => set({ stopId: stop.id, panel: 'stay', focusPlace: null })}><BedDouble size={14} aria-hidden /> {stop.stay ? `${stop.stay.name}, ${about(stop.stay.nightly)}` : t('Choose a place to stay')}</button>
             <button type="button" className="stop-stay" onClick={() => set({ stopId: stop.id, day: 0, panel: 'day' })}><CalendarDays size={14} aria-hidden /> {t('{n} activities', { n: activities })}</button>
+            <button type="button" className="stop-stay" onClick={() => visit(s.city.id)}><Compass size={14} aria-hidden /> {t('Tours, food and stays')}</button>
             <div className="tools">
               <Icon label={t('Move {x} earlier', { x: s.city.name })} disabled={!i} onClick={() => run('moveDestination', { stopId: stop.id, position: i - 1 })}><ArrowUp size={15} /></Icon>
               <Icon label={t('Move {x} later', { x: s.city.name })} disabled={i === sched.length - 1} onClick={() => run('moveDestination', { stopId: stop.id, position: i + 1 })}><ArrowDown size={15} /></Icon>
@@ -65,8 +64,8 @@ function Overview({ trip }: { trip: Trip }) {
               <Icon label={t('Remove {x}', { x: s.city.name })} disabled={stop.locked} onClick={() => run('removeDestination', { stopId: stop.id })}><Trash2 size={15} /></Icon>
             </div>
           </li>,
-          leg && L && <li key={`${stop.id}-leg`} className="leg"><L size={15} aria-hidden />
-            <label><span className="sr">{t('How to get to {x}', { x: sched[i + 1].city.name })}</span><select value={leg.mode} disabled={leg.locked} onChange={(e) => run('setTransport', { stopId: stop.id, mode: e.target.value })}>{opts.map((o) => <option key={o.mode} value={o.mode}>{t(MODE_NAME[o.mode])}: {span(o.minutes)}, {show(o.price)}{o.perPerson ? '' : ` ${t('per car')}`}</option>)}</select></label><Tag type={leg.source.dataType} /></li>,
+          leg && L && <li key={`${stop.id}-leg`} className="leg"><button type="button" className="leg-bar" aria-expanded={way === stop.id} onClick={() => setWay(way === stop.id ? null : stop.id)}><L size={16} aria-hidden /><span><span className="sr">{t('How to get to {x}', { x: sched[i + 1].city.name })}: </span>{t(MODE_NAME[leg.mode])}, {span(leg.minutes)}, {about(leg.price)}{!leg.perPerson && ` ${t('per car')}`}{leg.note && leg.source.provider === 'Transitous' && <small>{clock(leg.departMin)}, {leg.note}</small>}</span><Tag type={leg.source.dataType} /><ChevronDown size={15} aria-hidden /></button>
+            {way === stop.id && <Ways from={s.city.id} to={sched[i + 1].city.id} day={s.depart} party={trip.travelers.length} current={leg.source.provider === 'Transitous' ? undefined : leg.mode} locked={leg.locked} onPick={(l) => { if (l.source.provider === 'Transitous') commit(setLeg(trip, i, l)); else run('setTransport', { stopId: stop.id, mode: l.mode }); setWay(null) }} />}</li>,
         ]
       })}
       {trip.flight && trip.flight.slices.length > 1 && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{sched.at(-1)?.city.name} → {city(trip.originId).name}, {span(trip.flight.slices.at(-1)!.minutes)}</button></li>}

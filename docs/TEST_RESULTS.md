@@ -6,8 +6,8 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 101 of 101 passed, 6 files |
-| Browser | `npm run e2e` | 17 of 17 passed, 1.2 minutes |
+| Unit and integration | `npm test` | 123 of 123 passed, 7 files |
+| Browser | `npm run e2e` | 21 of 21 passed, 1.3 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |
 | Secret scan | Pattern search over tracked files and the built app | None. The only matches are made-up strings in a test |
@@ -21,7 +21,8 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 - **Providers**: rejected keys, timeouts, rate limits, partial and unreadable answers, expiry, duplicates, missing fields, matrix splitting. Duffel uses simulated responses.
 - **Agent**: schemas, refused actions, hidden instructions in data, locks, budget figures, approval, model failure, step limit. Uses a scripted model.
 - **Browser**: the 17-step journey in `tests/e2e/journey.spec.ts` (open, explore, create, flights, stays, destinations, itinerary, edits with undo, conflict, optimize, compare, budget, preview, save, reload, restore, export and import), a second trip around Europe, approval, locked flight, API down, failing provider, failing route, missing keys, no WebGL, damaged data, offline reload, keyboard only, Spanish, and every screen at 390 px and 820 px.
-- **Accessibility**: axe finds no WCAG 2.2 A or AA failures on 13 screens and dialogs. Automatic checks find only part of the possible problems. No screen-reader session was done.
+- **Travel market**: display currency by country, whole route from the marketplace to a saved plan, ready routes, recommended transport, timetable answers (simulated), events and tours (simulated), booking files, header never covered.
+- **Accessibility**: axe finds no WCAG 2.2 A or AA failures on 13 screens and dialogs and every tab of a city page. Automatic checks find only part of the possible problems. No screen-reader session was done.
 
 Every browser test also fails on an uncaught error or an unexpected console error.
 
@@ -31,7 +32,9 @@ Every browser test also fails on an uncaught error or an unexpected console erro
 - Live answers through the app: walking route, walking matrix, 20-minute walking area, road route with elevation, forecast and exchange rates.
 - The agent with a real local model (Ollama, `qwen2.5:3b`): created the Japan trip and changed its budget, both as proposals. 26 to 29 seconds for the trip, about 10 seconds for the edit. Its wording is unreliable; the listed changes are not, because ATLAS calculates them.
 
-Not run: Duffel, Anthropic, OpenAI or Google with real keys. Safari, Firefox, physical phones.
+- Real departures from Transitous between Madrid and Barcelona, and lines inside a city.
+
+Not run: Duffel, Viator, Ticketmaster, Anthropic, OpenAI or Google with real keys. Safari, Firefox, physical phones.
 
 ## Measurements
 
@@ -39,16 +42,16 @@ Not run: Duffel, Anthropic, OpenAI or Google with real keys. Safari, Firefox, ph
 
 | Measure | Value |
 | --- | --- |
-| First contentful paint | 88 ms |
-| DOM ready | 125 ms |
-| ATLAS files, compressed | 722 KB in 12 files (map tiles not included) |
+| First contentful paint | 76 ms |
+| DOM ready | 108 ms |
+| ATLAS files, compressed | 948 KB in 12 files (map tiles not included) |
 | Globe while dragging | 60 FPS, 95% of frames within 17 ms, worst 33 ms |
 | Preview flight | 60 FPS, worst frame 17 ms |
 | Build the Japan trip, click to screen | 0.5 to 1.0 s |
 | Optimize the Japan trip, click to screen | 150 ms |
-| Optimizer on the largest sample, 4 stops in Southeast Asia | 332 ms |
+| Optimizer on the largest sample, 4 stops in Southeast Asia | 332 ms (version 0.1.0) |
 | Walking route from Valhalla | 0.3 to 1.0 s |
-| JavaScript memory | 160 MB |
+| JavaScript memory | 115 MB |
 
 The frame rate is limited by the 60 Hz display. Weaker devices were not measured: use **Settings, Map quality, Light** there.
 

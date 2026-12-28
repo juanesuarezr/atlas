@@ -52,13 +52,13 @@ export async function isochrone(q: z.infer<typeof IsochroneQuery>) {
   return { geojson, source: live('Valhalla', 'https://valhalla.openstreetmap.de', OSM) }
 }
 
-export type Forecast = { days: { date: string; hi: number; lo: number; rain: number | null; code: number }[]; source: Source }
+export type Forecast = { now?: { temp: number; code: number }; days: { date: string; hi: number; lo: number; rain: number | null; code: number }[]; source: Source }
 /** Short-term forecast only. Dates past the provider horizon simply are not in the answer. */
 export async function forecast(lat: number, lon: number): Promise<Forecast> {
-  const r = await call<any>(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=14&timezone=auto`, { provider: 'Open-Meteo', op: 'forecast', ttlMs: HOUR })
+  const r = await call<any>(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=14&timezone=auto`, { provider: 'Open-Meteo', op: 'forecast', ttlMs: HOUR })
   if (!Array.isArray(r.daily?.time)) throw new ProviderError('Open-Meteo', 'bad-response', 'No forecast was returned')
   const d = r.daily
-  return { days: d.time.map((date: string, i: number) => ({ date, hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], rain: d.precipitation_probability_max[i], code: d.weather_code[i] })), source: live('Open-Meteo', 'https://open-meteo.com', 'Weather data by Open-Meteo.com, CC BY 4.0') }
+  return { now: typeof r.current?.temperature_2m === 'number' ? { temp: r.current.temperature_2m, code: r.current.weather_code } : undefined, days: d.time.map((date: string, i: number) => ({ date, hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], rain: d.precipitation_probability_max[i], code: d.weather_code[i] })), source: live('Open-Meteo', 'https://open-meteo.com', 'Weather data by Open-Meteo.com, CC BY 4.0') }
 }
 
 const RateRows = z.array(z.object({ date: z.string(), base: z.literal('USD'), quote: z.string(), rate: z.number().positive() }))

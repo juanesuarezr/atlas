@@ -1,6 +1,7 @@
 import type { FlightOffer } from '../domain/types.ts'
 import { dedupe, demoFlightProvider, type FlightProvider, type FlightSearch, type ProviderStatus } from '../domain/providers.ts'
 import { duffel } from './duffel.ts'
+import { cities } from '../domain/world.ts'
 import { ProviderError, recent, type FailureKind } from './net.ts'
 import { aiStatus } from './model.ts'
 
@@ -36,10 +37,15 @@ function observed(provider: string): Pick<ProviderInfo, 'status' | 'detail' | 'l
 
 export function registry(env = process.env): ProviderInfo[] {
   const ai = aiStatus(env)
-  const duffelSeen = observed('Duffel')
+  const duffelSeen = observed('Duffel'), viatorSeen = observed('Viator'), eventsSeen = observed('Ticketmaster')
   return [
-    { id: 'demo', name: 'ATLAS Demo', kind: 'Flights and stays', status: 'demo', detail: 'Synthetic, repeatable offers. Never real inventory.', coverage: '62 cities', auth: 'None', limits: 'None', freshness: 'Generated on request', attribution: 'None', caching: 'Allowed', docs: 'docs/PROVIDER_STATUS.md' },
+    { id: 'demo', name: 'ATLAS Demo', kind: 'Flights and stays', status: 'demo', detail: 'Synthetic, repeatable offers. Never real inventory.', coverage: `${cities.length} cities`, auth: 'None', limits: 'None', freshness: 'Generated on request', attribution: 'None', caching: 'Allowed', docs: 'docs/PROVIDER_STATUS.md' },
     { id: 'duffel', name: 'Duffel', kind: 'Flights', ...(env.DUFFEL_ACCESS_TOKEN ? { ...duffelSeen, detail: duffelSeen.status === 'not-configured' ? 'Token present. Not contacted yet in this session.' : duffelSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a token to search.' }), coverage: 'Airlines Duffel sells', auth: 'Access token, self-service', limits: '60 requests per minute', freshness: 'Offers expire within about 30 minutes', attribution: 'None', caching: 'Not cached here', docs: 'https://duffel.com/docs/api', env: 'DUFFEL_ACCESS_TOKEN' },
+    { id: 'viator', name: 'Viator', kind: 'Tours and activities with ratings', ...(env.VIATOR_API_KEY ? { ...viatorSeen, detail: viatorSeen.status === 'not-configured' ? 'Key present. Not contacted yet in this session.' : viatorSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a free affiliate key to see rated tours in every city.' }), coverage: 'Worldwide', auth: 'Affiliate key, free and immediate', limits: 'Set by Viator', freshness: 'Hourly', attribution: 'Viator', caching: 'One hour', docs: 'https://partnerresources.viator.com/travel-commerce/affiliate/', env: 'VIATOR_API_KEY' },
+    { id: 'ticketmaster', name: 'Ticketmaster', kind: 'Events', ...(env.TICKETMASTER_API_KEY ? { ...eventsSeen, detail: eventsSeen.status === 'not-configured' ? 'Key present. Not contacted yet in this session.' : eventsSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a free key to see concerts, sport and theatre on your dates.' }), coverage: 'North America, Europe, Mexico, Australia, New Zealand and more', auth: 'API key, free and self-service', limits: '5,000 calls a day, 5 per second', freshness: 'Hourly', attribution: 'Ticketmaster', caching: 'One hour', docs: 'https://developer.ticketmaster.com', env: 'TICKETMASTER_API_KEY' },
+    { id: 'transitous', name: 'Transitous', kind: 'Train, bus and ferry timetables', ...observed('Transitous'), coverage: 'Where operators publish open timetables: strong in Europe, Japan and North America, thin elsewhere', auth: 'None', limits: 'Non-commercial, fair use', freshness: 'Daily, with some live delays', attribution: 'transitous.org/sources', caching: 'Six hours', docs: 'https://transitous.org' },
+    { id: 'overpass', name: 'Overpass (OpenStreetMap)', kind: 'Viewpoints, parks and chargers on the road', ...observed('Overpass'), coverage: 'Worldwide where mapped', auth: 'None', limits: 'Fair use', freshness: 'Minutes', attribution: '© OpenStreetMap contributors', caching: 'One day', docs: 'https://wiki.openstreetmap.org/wiki/Overpass_API' },
+    { id: 'wikivoyage', name: 'Wikivoyage', kind: 'Activities, tour operators, food and stays', status: 'connected', detail: 'Bundled with ATLAS as one file per city.', coverage: `${cities.length} cities`, auth: 'None', limits: 'None', freshness: 'Rebuilt with scripts/build-guide.ts', attribution: 'CC BY-SA 4.0, trimmed', caching: 'Bundled', docs: 'https://en.wikivoyage.org' },
     { id: 'valhalla', name: 'Valhalla (FOSSGIS)', kind: 'Walking, cycling and road routes', ...observed('Valhalla'), coverage: 'Worldwide where OpenStreetMap has roads. No public transport.', auth: 'None', limits: 'Fair use', freshness: 'OpenStreetMap extracts', attribution: '© OpenStreetMap contributors', caching: 'Allowed (ODbL)', docs: 'https://valhalla.openstreetmap.de' },
     { id: 'open-meteo', name: 'Open-Meteo', kind: 'Weather', ...observed('Open-Meteo'), coverage: 'Worldwide, 14 days ahead', auth: 'None', limits: '10,000 calls a day, non-commercial', freshness: 'Hourly', attribution: 'CC BY 4.0', caching: 'One hour', docs: 'https://open-meteo.com/en/docs' },
     { id: 'frankfurter', name: 'Frankfurter', kind: 'Exchange rates', ...observed('Frankfurter'), coverage: 'Central bank reference rates', auth: 'None', limits: 'Fair use', freshness: 'Daily', attribution: 'Frankfurter', caching: 'Six hours', docs: 'https://frankfurter.dev' },
@@ -47,6 +53,9 @@ export function registry(env = process.env): ProviderInfo[] {
     ...([
       ['skyscanner', 'Skyscanner Travel API', 'Flights', 'Partner review. Asks for an established business with over 100k monthly traffic.', 'https://developers.skyscanner.net'],
       ['amadeus', 'Amadeus Enterprise', 'Flights', 'The self-service portal closed on 17 July 2026. Enterprise contract only.', 'https://developers.amadeus.com'],
+      ['duffel-stays', 'Duffel Stays', 'Stays', 'Same account as flights, but access is requested separately.', 'https://duffel.com/docs/guides/getting-started-with-stays'],
+      ['getyourguide', 'GetYourGuide', 'Tours', 'Partner approval. ATLAS links to its search page meanwhile.', 'https://partner.getyourguide.com'],
+      ['google-places', 'Google Places', 'Ratings', 'Its terms do not allow showing ratings beside a non-Google map, so ATLAS links to Google Maps instead.', 'https://cloud.google.com/maps-platform/terms/maps-service-terms'],
       ['booking', 'Booking.com Demand API', 'Stays', 'Managed Affiliate Partners only.', 'https://developers.booking.com/demand'],
       ['expedia', 'Expedia Rapid', 'Stays', 'Partner approval, then a site review before production.', 'https://developers.expediagroup.com/rapid'],
       ['hotelbeds', 'Hotelbeds APItude', 'Stays', 'Free evaluation key with 50 requests a day. Production needs an agreement and certification. No adapter yet.', 'https://developer.hotelbeds.com'],
