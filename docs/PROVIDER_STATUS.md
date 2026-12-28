@@ -10,7 +10,7 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Open-Meteo](https://open-meteo.com/en/docs) | 14-day forecast, 2023 to 2025 climate averages | Real answers in the app | CC BY 4.0, non-commercial, 10,000 calls a day |
 | [Frankfurter](https://frankfurter.dev) | Reference exchange rates | Real answers in the app | Fair use. Not the rate a card issuer charges |
 | [Transitous](https://transitous.org/sources/) | Train, bus and ferry departures between cities and inside them | Real answers in the app | Non-commercial, credit required. Asks for a contact: set `ATLAS_CONTACT` |
-| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Viewpoints, parks and chargers along a road | Real answers in the app | Fair use, OpenStreetMap ODbL |
+| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Viewpoints, parks and chargers along a road | Real answers on your own computer. The public site uses [Private.coffee](https://overpass.private.coffee/), because the main server asks websites not to use it, and that one is often too busy | Fair use, OpenStreetMap ODbL |
 | [Wikivoyage](https://en.wikivoyage.org) | Activities, operators, food and stays in each city page | Bundled, one file per city | CC BY-SA 4.0 |
 | ATLAS Demo | Synthetic flights and stays | Always on | Never real inventory |
 
