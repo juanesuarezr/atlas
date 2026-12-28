@@ -7,6 +7,7 @@ import { BudgetView } from './panels/Budget.tsx'
 import { Compare } from './panels/Compare.tsx'
 import { Explore } from './panels/Explore.tsx'
 import { Plan } from './panels/Plan.tsx'
+import { Connect } from './panels/Connect.tsx'
 import { LayerPanel, Printable, Settings, Trips } from './panels/Settings.tsx'
 import { Travel } from './panels/Travel.tsx'
 import { Preview } from './Preview.tsx'
@@ -77,7 +78,7 @@ export function App() {
     {!s.preview && <footer className="dock">{(s.mode !== 'travel' || !trip) && <Ask welcome={welcome} />}{trip && !welcome && s.mode !== 'explore' && <Ribbon trip={trip} />}</footer>}
     {s.preview && trip && <Preview trip={trip} />}
     {trip && <Printable trip={trip} />}
-    {s.settings && <Settings />}{tripsOpen && <Trips onClose={() => setTrips(false)} />}
-    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}{s.notice?.undo && <button type="button" onClick={() => { undo(); set({ notice: null }) }}>{t('Undo')}</button>}</div>}
+    {s.settings && <Settings />}{s.connecting && <Connect />}{tripsOpen && <Trips onClose={() => setTrips(false)} />}
+    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}{s.notice?.undo && <button type="button" onClick={() => { undo(); set({ notice: null }) }}>{t('Undo')}</button>}{s.notice?.connect && <button type="button" onClick={() => set({ connecting: true, notice: null })}>{t('Connect an AI')}</button>}</div>}
   </div>
 }

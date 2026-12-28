@@ -1,9 +1,13 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogle } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
-import type { LanguageModel } from 'ai'
+import { generateText, type LanguageModel } from 'ai'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { localState, type LocalAI } from './local.ts'
 
-const DEFAULTS = { anthropic: 'claude-opus-5-6', openai: 'gpt-5', google: 'gemini-2.5-pro', compatible: '' }
+const DEFAULTS = { anthropic: 'claude-opus-5-6', openai: 'gpt-6.2-sol', google: 'gemini-3.8-flash', compatible: '' }
+const LABEL = { anthropic: 'Claude', openai: 'ChatGPT', google: 'Gemini', compatible: 'your own server', 'claude-code': 'Claude', codex: 'ChatGPT' }
+const KEY = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GOOGLE_GENERATIVE_AI_API_KEY' } as const
 type Provider = keyof typeof DEFAULTS
 
 function choice(env: NodeJS.ProcessEnv): { provider: Provider; model: string } | null {
@@ -12,9 +16,12 @@ function choice(env: NodeJS.ProcessEnv): { provider: Provider; model: string } |
   const ready = { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY, google: env.GOOGLE_GENERATIVE_AI_API_KEY, compatible: env.ATLAS_AI_BASE_URL && env.ATLAS_AI_MODEL }[provider]
   return ready ? { provider, model: env.ATLAS_AI_MODEL || DEFAULTS[provider] } : null
 }
-export function aiStatus(env = process.env): { ready: boolean; name: string; detail: string } {
-  const c = choice(env)
-  return c ? { ready: true, name: `AI agent (${c.provider})`, detail: `Model ${c.model}` } : { ready: false, name: 'AI agent', detail: 'No model configured. Typed requests use the built-in deterministic planner.' }
+export const localAI = (env = process.env): LocalAI | null => (env.ATLAS_AI_PROVIDER === 'claude-code' || env.ATLAS_AI_PROVIDER === 'codex' ? env.ATLAS_AI_PROVIDER : null)
+
+export function aiStatus(env = process.env): { ready: boolean; name: string; detail: string; provider?: Provider | LocalAI; label?: string } {
+  const local = localAI(env), c = choice(env)
+  if (local) return { ready: true, name: `AI agent (${LABEL[local]})`, detail: `Uses the ${local === 'codex' ? 'Codex' : 'Claude Code'} program and sign-in on this computer.`, provider: local, label: LABEL[local] }
+  return c ? { ready: true, name: `AI agent (${LABEL[c.provider]})`, detail: `Model ${c.model}`, provider: c.provider, label: LABEL[c.provider] } : { ready: false, name: 'AI agent', detail: 'No model configured. Typed requests use the built-in deterministic planner.' }
 }
 export function model(env = process.env): LanguageModel | null {
   const c = choice(env)
@@ -23,4 +30,41 @@ export function model(env = process.env): LanguageModel | null {
   if (c.provider === 'google') return createGoogle({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY })(c.model)
   if (c.provider === 'openai') return createOpenAI({ apiKey: env.OPENAI_API_KEY })(c.model)
   return createOpenAI({ apiKey: env.OPENAI_API_KEY || 'local', baseURL: env.ATLAS_AI_BASE_URL }).chat(c.model)
+}
+
+// ---------------------------------------------------------------- connecting from the screen
+/** Whose key this is, from its shape. Sign-in tokens of a Claude plan (sk-ant-oat) are refused: Anthropic does not let other apps use them. */
+export function keyOwner(key: string): keyof typeof KEY | null {
+  if (!/^[\w.-]{20,400}$/.test(key)) return null
+  return key.startsWith('sk-ant-api') ? 'anthropic' : /^sk-(ant|or)-/.test(key) ? null : key.startsWith('sk-') ? 'openai' : /^(AIza|AQ\.)/.test(key) ? 'google' : null
+}
+
+/** Changes a few lines of .env and leaves every other line, comment and key as it was. */
+export function saveEnv(values: Record<string, string>, file = process.env.ATLAS_ENV_FILE || '.env'): void {
+  let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  for (const [k, v] of Object.entries(values)) {
+    const line = new RegExp(`^${k}=.*$`, 'm')
+    text = line.test(text) ? text.replace(line, () => `${k}=${v}`) : `${text}${text && !text.endsWith('\n') ? '\n' : ''}${k}=${v}\n`
+    process.env[k] = v
+  }
+  writeFileSync(file, text, { mode: 0o600 }); chmodSync(file, 0o600)
+}
+
+export type Connection = { use: LocalAI | 'none' } | { key: string }
+/** Proves the choice works before saving it. Returns why not, in words for the traveller. */
+export async function connect(c: Connection, check: (m: LanguageModel) => Promise<unknown> = (m) => generateText({ model: m, prompt: 'Reply with OK', maxOutputTokens: 200, maxRetries: 0, abortSignal: AbortSignal.timeout(30_000) })): Promise<string | null> {
+  // A model name belongs to one provider, so it does not survive the change
+  if ('use' in c) {
+    if (c.use !== 'none' && await localState(c.use) !== 'ready') return 'That program is not signed in on this computer.'
+    saveEnv({ ATLAS_AI_PROVIDER: c.use, ATLAS_AI_MODEL: '' }); return null
+  }
+  const owner = keyOwner(c.key)
+  if (!owner) return 'That does not look like a Claude, OpenAI or Gemini key.'
+  const values = { ATLAS_AI_PROVIDER: owner, ATLAS_AI_MODEL: '', [KEY[owner]]: c.key }
+  try { await check(model(values)!) } catch (e) {
+    const { statusCode, message } = e as { statusCode?: number; message: string }
+    if (statusCode === 429 || statusCode === 402 || /credit|quota|billing/i.test(message)) return 'The key is right, but that account has no credit or quota left.'
+    return statusCode && statusCode < 500 ? 'The provider did not accept that key.' : 'The provider did not answer. Try again in a moment.'
+  }
+  saveEnv(values); return null
 }

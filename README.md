@@ -33,7 +33,7 @@ If a port is taken the next free one is used and printed. To add keys, `cp .env.
 - **Preview my trip**: a camera flight through the itinerary, with pause, speed, image and video capture.
 - **Travel**: today, next activity, directions, current weather, your booking files, works offline.
 - **Road trips**: real roads, elevation, fuel or charging, daily driving limit, viewpoints and chargers along the way.
-- **AI agent** (optional): edits a draft through 41 validated tools. You approve before anything changes.
+- **AI agent** (optional): press **Connect an AI** and pick Claude or ChatGPT (your own plan, through Claude Code or Codex already signed in on this computer) or paste a Gemini, Claude or OpenAI key. It edits a draft through 41 validated tools. You approve before anything changes.
 - English and Spanish. Undo, versions, JSON, ICS, CSV, GeoJSON and print.
 
 ## Where data goes

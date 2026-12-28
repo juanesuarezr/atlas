@@ -25,6 +25,7 @@ export function Settings() {
   const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
   return <Dialog wide title={t('Settings and connections')} onClose={() => set({ settings: false })}>
     <section className="form"><div className="field"><span>{t('Language')}</span><Tabs label={t('Language')} value={lang} options={[['en', 'English'], ['es', 'Español']]} onChange={(l: Lang) => void speak(l)} /></div><label>{t('Currency')}<select value={currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions /></select></label><div className="field"><span>{t('Map quality')}</span><Tabs label={t('Map quality')} value={quality} options={[['high', t('High')], ['low', t('Light')]]} onChange={(q) => set((s) => ({ quality: q, layers: { ...s.layers, terrain: q === 'high', buildings: q === 'high' } }))} /></div></section>
+    <div className="row spread"><span>{status?.ai.ready ? t('You are talking to {x}.', { x: t(status.ai.label!) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{status?.ai.ready ? t('Change') : t('Connect an AI')}</Button></div>
     <h3>{t('Connections')}</h3>
     {offline && <p className="bad">{t('The local service is not running. Planning still works with demonstration data.')}</p>}
     <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>

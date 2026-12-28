@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Trip } from '../domain/types.ts'
 import { cities, places } from '../domain/world.ts'
 import type { Lang } from './i18n.ts'
 
@@ -13,3 +14,5 @@ export async function localize(lang: Lang) {
   const es = lang === 'es' ? await fetch('/places.es.json').then(async (r) => Names.parse(await r.json())).catch(() => null) : null
   for (const p of places) { const o = own.get(p.id)!; p.name = up(es?.[p.id]?.[0]) || o.name; p.description = es?.[p.id]?.[1] || o.description! }
 }
+/** The agent works on the server with the original names, so what it adds is renamed here. A title the traveller wrote stays. */
+export const renamed = (t: Trip): Trip => ({ ...t, items: t.items.map((i) => (i.placeId && own.get(i.placeId)?.name === i.title ? { ...i, title: places.find((p) => p.id === i.placeId)!.name } : i)) })

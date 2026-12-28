@@ -21,7 +21,8 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Duffel](https://duffel.com/docs/api/v2/offer-requests/create-offer-request) (flights) | `DUFFEL_ACCESS_TOKEN` | Tested with a real **test token** on 27 December 2026: one-way, return, three-city and family searches, and refreshing an offer. 221 offers of one search were read without dropping any, and every duration matched Duffel's, which confirms that `departing_at` is local airport time. A test token returns invented fares, shown as "Duffel sandbox" and Demo. **Not tested with a live token.** |
 | [Viator](https://docs.viator.com/partner-api/technical/) (tours with ratings) | `VIATOR_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Viator.** Free affiliate key. |
 | [Ticketmaster Discovery](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/) (events) | `TICKETMASTER_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Ticketmaster.** Free key, 5,000 calls a day. |
-| Anthropic, OpenAI, Google (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Not tested against these services. The agent was tested with a scripted model and with a real local model. |
+| Claude and ChatGPT plans (agent) | `ATLAS_AI_PROVIDER=claude-code` or `codex` | Tested for real on 27 December 2026 with Claude Code 2.1.358 (Pro plan) and Codex 0.180.0. This computer only |
+| Anthropic, OpenAI, Google keys (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Not tested with real keys. Default models: `claude-opus-5-6`, `gpt-6.2-sol`, `gemini-3.8-flash` |
 | Any OpenAI-style server (agent) | `ATLAS_AI_PROVIDER=compatible`, `ATLAS_AI_BASE_URL`, `ATLAS_AI_MODEL` | Tested with Ollama and `qwen2.5:3b` |
 
 Default models can be changed with `ATLAS_AI_MODEL`. Keys belong in `.env`, never in code.

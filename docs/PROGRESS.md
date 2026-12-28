@@ -19,7 +19,7 @@ Version 0.2.0, the travel market. 27 December 2026. Not published anywhere.
 ## Next
 
 1. Add the keys that are free to get (Viator, Ticketmaster), run real searches and fix what differs.
-2. Connect Claude, ChatGPT and Gemini as simply as possible.
+2. Try the agent with a real Gemini, Claude and OpenAI key. Decide how visitors of an online copy bring their AI: the plan route works only on the owner's computer.
 3. Choose a host. Then accounts, sync and sharing.
 4. Decide whether ATLAS will charge. Transitous, Open-Meteo and the public Valhalla server are for non-commercial or fair use, so a paid version needs paid sources.
 5. Test on Safari, Firefox, a real phone and with a screen reader.

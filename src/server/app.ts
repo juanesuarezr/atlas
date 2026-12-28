@@ -9,7 +9,8 @@ import { FlightOffer, Trip } from '../domain/types.ts'
 import { countryName } from '../domain/planner.ts'
 import { bundledRates, findCity } from '../domain/world.ts'
 import { runAgent } from './agent.ts'
-import { aiStatus, model } from './model.ts'
+import { LimitError, localState, mcp, runLocal } from './local.ts'
+import { aiStatus, connect, localAI, model } from './model.ts'
 import { cacheStats, ProviderError, recent } from './net.ts'
 import { forecast, isochrone, IsochroneQuery, matrix, MatrixQuery, rates, route, RouteQuery } from './open.ts'
 import { along, AlongQuery } from './along.ts'
@@ -75,8 +76,8 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
   app.post('/api/matrix', async (c) => c.json(await matrix(await body(c, MatrixQuery))))
   app.post('/api/isochrone', async (c) => c.json(await isochrone(await body(c, IsochroneQuery))))
   app.post('/api/agent', async (c) => {
-    const m = getModel()
-    if (!m) return c.json({ error: 'not-configured' }, 503)
+    const local = options.model ? null : localAI(), m = local ? null : getModel()
+    if (!m && !local) return c.json({ error: 'not-configured' }, 503)
     const input = await body(c, AgentBody)
     const fx = await rates().catch(() => bundledRates)
     c.header('content-type', 'application/x-ndjson')
@@ -84,12 +85,20 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
       const abort = new AbortController()
       out.onAbort(() => abort.abort())
       const emit = (e: unknown) => void out.write(JSON.stringify(e) + '\n')
-      try { await runAgent(m, { ...input, rates: fx }, emit, async (t) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers, abort.signal) } catch (e) {
+      const request = { ...input, rates: fx }, search = async (t: Trip) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers
+      try { await (local ? runLocal(local, request, emit, search, abort.signal) : runAgent(m!, request, emit, search, abort.signal)) } catch (e) {
         console.error('agent failed:', (e as Error).message)
-        emit({ type: 'error', message: 'The AI model did not answer. Your trip was not changed.' })
+        emit({ type: 'error', message: e instanceof LimitError ? 'Your AI plan reached its usage limit. Your trip was not changed.' : 'The AI model did not answer. Your trip was not changed.' })
       }
     })
   })
+  app.get('/api/ai', async (c) => { const [claude, chatgpt] = await Promise.all([localState('claude-code'), localState('codex')]); return c.json({ 'claude-code': claude, codex: chatgpt }) })
+  app.post('/api/ai', async (c) => {
+    const problem = await connect(await body(c, z.union([z.strictObject({ use: z.enum(['claude-code', 'codex', 'none']) }), z.strictObject({ key: z.string().trim().max(400) })])))
+    return problem ? c.json({ error: 'refused', message: problem }, 422) : c.json(aiStatus())
+  })
+  app.post('/api/mcp/:key', async (c) => { const r = await mcp(c.req.param('key'), await c.req.json()); return r ? c.json(r) : c.body(null, 202) })
+  app.on(['GET', 'DELETE'], '/api/mcp/:key', (c) => c.body(null, 405))
   app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404))
   return app
 }

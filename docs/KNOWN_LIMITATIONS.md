@@ -34,6 +34,7 @@
 
 - Alternatives keep every activity. When a reordered trip leaves less room, some clash, and the count is shown so you can fix them.
 - The route optimizer handles up to 9 destinations. Filling free time is a heuristic.
+- Using a Claude or ChatGPT plan works only on the computer where Claude Code or Codex is signed in. An online copy needs keys.
 - The built-in reader understands common English and Spanish requests, not everything. It lists what it assumed. An AI model reads more.
 - Small local models can describe a proposal badly. The list of changes above the Apply button is calculated by ATLAS, so trust that one.
 - Trips and attached files live in one browser. Clearing site data deletes them: export what matters. Exports do not include the files.

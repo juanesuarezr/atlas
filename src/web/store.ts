@@ -5,13 +5,14 @@ import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { countryName, createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights } from '../domain/providers.ts'
-import { localize } from './names.ts'
+import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
 import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
 import { bundledRates, cities, city } from '../domain/world.ts'
 import type { AgentEvent } from '../server/agent.ts'
 import type { ProviderReport } from '../server/registry.ts'
+import type { aiStatus } from '../server/model.ts'
 import type { ProviderInfo } from '../server/registry.ts'
 import type { LogEntry } from '../server/net.ts'
 import { date, setLang, t, type Lang } from './i18n.ts'
@@ -20,7 +21,7 @@ import { addDays } from '../domain/time.ts'
 export type Version = { at: string; label: string; trip: Trip }
 export type Panel = 'overview' | 'flights' | 'stay' | 'day' | 'prepare' | 'road'
 export type ChatLine = { id: string; role: 'user' | 'assistant'; text: string; tools: { name: string; ok: boolean; error?: string }[] }
-export type Status = { version: string; ai: { ready: boolean; name: string; detail: string }; providers: ProviderInfo[]; requests: LogEntry[]; cache: { entries: number; pending: number } }
+export type Status = { version: string; ai: ReturnType<typeof aiStatus>; providers: ProviderInfo[]; requests: LogEntry[]; cache: { entries: number; pending: number } }
 export type Offers = { key: string; loading: boolean; offers: FlightOffer[]; reports: ProviderReport[]; at: string }
 
 const KEY = 'atlas.v1'
@@ -58,20 +59,20 @@ export type State = {
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null
   proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
-  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean } | null; saveError: boolean; savedAt: string | null
+  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
   kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
-  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
+  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
 const get = useAtlas.getState
 export const set = useAtlas.setState
 export const useTrip = () => useAtlas((s) => (s.activeId ? (s.trips[s.activeId] ?? null) : null))
 const active = () => { const s = get(); return s.activeId ? (s.trips[s.activeId] ?? null) : null }
-export const say = (text: string, extra: { undo?: boolean; bad?: boolean } = {}) => set({ notice: { text, ...extra } })
+export const say = (text: string, extra: { undo?: boolean; bad?: boolean; connect?: boolean } = {}) => set({ notice: { text, ...extra } })
 
 // ---------------------------------------------------------------- saving
 function persist() {
@@ -224,14 +225,16 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
   const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
   // With a trip open, only a clear new request may leave it
   const fresh = c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long')
-  if (trip && !fresh) return say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. Free conversation needs the AI agent.', { bad: true })
+  if (trip && !fresh) return say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. To talk freely, connect an AI.', { bad: true, connect: true })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
+function tripName(cityIds: string[], days: number) {
+  const places = [...new Set(cityIds.map((x) => t(countryName(city(x).cc))))], ends = [cityIds[0], cityIds.at(-1)!].map((x) => city(x).name)
+  return t('{x}, {n} days', { x: places.length > 3 ? ends.join(' → ') : new Intl.ListFormat(get().lang).format(places), n: days }).slice(0, 120)
+}
 export function build(c: Constraints) {
-  const places = [...new Set(c.cityIds.map((x) => t(countryName(city(x).cc))))], ends = [c.cityIds[0], c.cityIds.at(-1)!].map((x) => city(x).name)
-  const name = t('{x}, {n} days', { x: places.length > 3 ? ends.join(' → ') : new Intl.ListFormat(get().lang).format(places), n: c.days })
-  try { add({ ...createTrip(c, get().rates), name: name.slice(0, 120) }); set({ mode: 'plan', request: null, exploring: null, visiting: null }); saveVersion('First draft') } catch (e) { say(readable(e) ?? (e instanceof RangeError ? 'There are fewer nights than destinations. Add days or remove a city.' : 'This trip could not be built.'), { bad: true }); if (!readable(e) && !(e instanceof RangeError)) console.error(e) }
+  try { add({ ...createTrip(c, get().rates), name: tripName(c.cityIds, c.days) }); set({ mode: 'plan', request: null, exploring: null, visiting: null }); saveVersion('First draft') } catch (e) { say(readable(e) ?? (e instanceof RangeError ? 'There are fewer nights than destinations. Add days or remove a city.' : 'This trip could not be built.'), { bad: true }); if (!readable(e) && !(e instanceof RangeError)) console.error(e) }
 }
 
 let talking: AbortController | undefined
@@ -256,7 +259,7 @@ async function askAgent(text: string) {
         else if (e.type === 'text') update((x) => ({ ...x, text: e.text }))
         else if (e.type === 'error') update((x) => ({ ...x, text: x.text || e.message }))
         else if (e.type === 'ui') perform(e.action)
-        else { const p = Trip.safeParse(e.trip); if (p.success) set({ proposal: { trip: p.data, changes: e.changes, isNew: e.isNew } }) }
+        else { const p = Trip.safeParse(e.trip); if (p.success) { const next = e.isNew ? { ...renamed(p.data), name: tripName(p.data.stops.map((x) => x.cityId), p.data.days) } : renamed(p.data); set({ proposal: { trip: next, changes: trip && !e.isNew ? diffTrips(trip, next, s.rates) : [], isNew: e.isNew } }) } }
       }
     }
   } catch (e) { update((x) => ({ ...x, text: (e as Error).name === 'AbortError' ? 'Stopped. Your trip was not changed.' : 'The AI agent could not be reached. Your trip was not changed.' })) } finally { set({ thinking: false }) }
