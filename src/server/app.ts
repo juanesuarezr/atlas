@@ -88,7 +88,8 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
       const request = { ...input, rates: fx }, search = async (t: Trip) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers
       try { await (local ? runLocal(local, request, emit, search, abort.signal) : runAgent(m!, request, emit, search, abort.signal)) } catch (e) {
         console.error('agent failed:', (e as Error).message)
-        emit({ type: 'error', message: e instanceof LimitError ? 'Your AI plan reached its usage limit. Your trip was not changed.' : 'The AI model did not answer. Your trip was not changed.' })
+        const status = ((e as any).lastError ?? e)?.statusCode
+        emit({ type: 'error', message: status === 503 ? 'That AI is full right now. Your trip was not changed. Try again in a minute, or pick another one.' : e instanceof LimitError || status === 429 ? 'Your AI plan reached its usage limit. Your trip was not changed.' : 'The AI model did not answer. Your trip was not changed.' })
       }
     })
   })

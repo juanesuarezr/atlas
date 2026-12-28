@@ -22,7 +22,8 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Viator](https://docs.viator.com/partner-api/technical/) (tours with ratings) | `VIATOR_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Viator.** Free affiliate key. |
 | [Ticketmaster Discovery](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/) (events) | `TICKETMASTER_API_KEY` | Written from the documentation, tested with simulated answers. **Not tested against Ticketmaster.** Free key, 5,000 calls a day. |
 | Claude and ChatGPT plans (agent) | `ATLAS_AI_PROVIDER=claude-code` or `codex` | Tested for real on 27 December 2026 with Claude Code 2.1.358 (Pro plan) and Codex 0.180.0. This computer only |
-| Anthropic, OpenAI, Google keys (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Not tested with real keys. Default models: `claude-opus-5-6`, `gpt-6.2-sol`, `gemini-3.8-flash` |
+| Google key (agent) | `GOOGLE_GENERATIVE_AI_API_KEY` | Tested for real on 27 December 2026 with a free key: `gemini-3.6-flash`, then `gemini-3.5-flash-lite` when it is full or silent. Newer free models hung or answered 503 that day |
+| Anthropic and OpenAI keys (agent) | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Not tested with real keys. Default models: `claude-opus-5-6`, `gpt-6.2-sol` |
 | Any OpenAI-style server (agent) | `ATLAS_AI_PROVIDER=compatible`, `ATLAS_AI_BASE_URL`, `ATLAS_AI_MODEL` | Tested with Ollama and `qwen2.5:3b` |
 
 Default models can be changed with `ATLAS_AI_MODEL`. Keys belong in `.env`, never in code.

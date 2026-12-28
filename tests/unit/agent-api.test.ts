@@ -86,6 +86,7 @@ describe('local API', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') })); const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     const r = await call(createApp({ model: () => new MockLanguageModelV4({ doGenerate: async () => { throw new Error('key sk-123 rejected') } }) }), 'agent', post(body)), text = await r.text()
     expect(text).toContain('Your trip was not changed'); expect(text).not.toContain('sk-123')
+    const full = await (await call(createApp({ model: () => new MockLanguageModelV4({ doGenerate: async () => { throw Object.assign(new Error('busy'), { statusCode: 503 }) } }) }), 'agent', post(body))).text(); expect(full).toContain('full right now')
     quiet.mockRestore(); vi.unstubAllGlobals()
   }, 20_000)
 })

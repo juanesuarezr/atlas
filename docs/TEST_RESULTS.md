@@ -6,7 +6,7 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 130 of 130 passed, 8 files |
+| Unit and integration | `npm test` | 131 of 131 passed, 8 files |
 | Browser | `npm run e2e` | 23 of 23 passed, 1.4 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |
@@ -30,7 +30,7 @@ Every browser test also fails on an uncaught error or an unexpected console erro
 
 - The Japan request, start to preview, in the production build: $3,405 estimated of $3,500, no conflicts, with cheaper, faster and more comfortable versions to compare.
 - Live answers through the app: walking route, walking matrix, 20-minute walking area, road route with elevation, forecast and exchange rates.
-- The agent with real plans, on this computer: created an Italy trip from one Spanish sentence, moved the Colosseum and answered what to do if it rains. Claude took 6 to 8 seconds per answer, ChatGPT 10 to 16.
+- The agent with real plans, on this computer: created an Italy trip from one Spanish sentence, moved the Colosseum and answered what to do if it rains. Claude took 6 to 8 seconds per answer, ChatGPT 10 to 16. A free Gemini key took 1 to 9 seconds once a model with room was found; one run failed because both were full.
 - Isolation: both programs were asked to read a canary file, and Codex also to write a file and open a website. All attempts failed. Stopping an answer ends the program.
 - The agent with a real local model (Ollama, `qwen2.5:3b`): created the Japan trip and changed its budget, both as proposals. 26 to 29 seconds for the trip, about 10 seconds for the edit. Its wording is unreliable; the listed changes are not, because ATLAS calculates them.
 

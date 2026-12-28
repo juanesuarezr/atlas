@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/server/app.ts'
 import { lastWords, mcp } from '../../src/server/local.ts'
-import { aiStatus, connect, keyOwner, saveEnv } from '../../src/server/model.ts'
+import { aiStatus, connect, keyOwner, orSpare, saveEnv } from '../../src/server/model.ts'
 
 const GOOGLE = `AIza${'x'.repeat(35)}`, CLAUDE = `sk-ant-api03-${'y'.repeat(40)}`
 let file = ''
@@ -31,6 +31,15 @@ describe('connecting an AI', () => {
     expect(aiStatus().ready).toBe(false)
     expect(await connect({ key: GOOGLE }, async () => 'OK')).toBeNull(); expect(aiStatus()).toMatchObject({ ready: true, label: 'Gemini' }); expect(JSON.stringify(aiStatus())).not.toContain(GOOGLE)
     expect(await connect({ use: 'none' })).toBeNull(); expect(aiStatus().ready).toBe(false)
+  })
+  test('a full or silent Gemini model gives way to the lighter one, but a refused key or a stop does not', async () => {
+    const seen: string[] = [], url = 'https://g.example/models/big:generateContent', answer = (first: () => Promise<Response>): typeof fetch => async (u) => { seen.push(String(u).split('/').at(-1)!); return String(u).includes('/big:') ? first() : new Response('spare') }
+    expect((await orSpare('big', 50, answer(async () => new Response('', { status: 403 })))(url)).status).toBe(403)
+    await expect(orSpare('big', 50, answer(async () => { throw new Error('stopped') }))(url)).rejects.toThrow('stopped')
+    expect(seen).toEqual(['big:generateContent', 'big:generateContent']); seen.length = 0
+    const hang: typeof fetch = (u, i) => String(u).includes('/big:') ? new Promise((_, no) => i!.signal!.addEventListener('abort', () => no(new Error('aborted')))) : Promise.resolve(new Response('spare'))
+    expect(await (await orSpare('big', 20, hang)(url)).text()).toBe('spare')
+    await orSpare('big', 50, answer(async () => new Response('', { status: 503 })))(url); expect(seen).toEqual(['gemini-3.5-flash-lite:generateContent'])
   })
   test('the API refuses anything but a known choice or a key', async () => {
     const post = (b: unknown, headers = {}) => createApp().request('http://localhost:8000/api/ai', { method: 'POST', headers: { host: 'localhost:8000', 'content-type': 'application/json', ...headers }, body: JSON.stringify(b) })

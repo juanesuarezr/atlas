@@ -75,7 +75,7 @@ export async function runAgent(model: LanguageModel, input: AgentInput, emit: Em
   const session = openSession(input, emit, search)
   const tools: ToolSet = Object.fromEntries(Object.entries(COMMANDS).map(([name, c]) => [name, tool({ description: c.description, inputSchema: c.args, execute: (args: unknown) => session.call(name, args) })]))
   const r = await generateText({
-    model, tools, instructions: session.instructions, stopWhen: isStepCount(12), maxRetries: 1, abortSignal: deadline(signal),
+    model, tools, instructions: session.instructions, stopWhen: isStepCount(12), maxRetries: 3, abortSignal: deadline(signal),
     // Each step resends 41 tools and the conversation, so Claude reads the repeated part from its cache
     providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' }, ...(/opus|sonnet|fable/.test(typeof model === 'string' ? model : model.modelId) && { fallbacks: 'default' }) } },
     messages: [...input.history.slice(-10).map((h) => ({ role: h.role, content: h.text })), { role: 'user' as const, content: input.message }],
