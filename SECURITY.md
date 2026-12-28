@@ -1,6 +1,6 @@
 # Security
 
-There is no private address for reports yet. Open an [issue](https://github.com/juanesuarezr/atlas/issues) that says only that you found a vulnerability, without details, and you will be told where to send them.
+Please report vulnerabilities privately to jsuarezr911@gmail.com, not in a public issue.
 
 ## Model
 
@@ -29,4 +29,13 @@ The agent edits a server-side draft through validated commands. It has no tool t
 
 Trips stay in each visitor's browser, so the server has nothing to leak. A shared trip travels inside its link, after the `#`, which browsers do not send to servers. Names, notes, expenses, access needs and outside links are removed when it is made and again when it is opened. The link cannot be revoked.
 
-Still to do before opening it: TLS and security headers at the host (`vite.config.ts` has the policy), a spending limit with the AI provider, and a shared store for the limits if it runs on more than one server. The counters live in memory and restart with the process.
+### On Cloudflare
+
+`wrangler.jsonc` and `src/server/worker.ts` run it on Cloudflare Workers. Put your own address in `wrangler.jsonc` (`ATLAS_PUBLIC_URL`, `ATLAS_CONTACT` and `routes`), sign in with `npx wrangler login`, then `npm run deploy`.
+
+- Cloudflare serves the files with TLS and the headers in `public/_headers`. Only `/api/` runs code, and it answers nothing until `ATLAS_PUBLIC_URL` is set.
+- The limit per visitor is Cloudflare's own, counted in each of its locations, with the address Cloudflare saw.
+- There is no AI there. Turning it on needs a daily counter shared by every copy of the program (a Durable Object) and a spending limit with the AI provider.
+- Your `.env` is never uploaded. A provider key goes in with `npx wrangler secret put NAME`.
+
+On any other host, the counters live in memory and restart with the process, so use a shared store when it runs on more than one server.

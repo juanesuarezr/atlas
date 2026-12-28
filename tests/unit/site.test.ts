@@ -8,6 +8,7 @@ import { createApp } from '../../src/server/app.ts'
 import { aiStatus, localAI, model } from '../../src/server/model.ts'
 import { realPrices } from '../../src/server/real.ts'
 import { limiter } from '../../src/server/site.ts'
+import worker from '../../src/server/worker.ts'
 
 const URL_ = 'https://atlas.example', env = { ATLAS_PUBLIC_URL: URL_ }
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
@@ -47,6 +48,15 @@ describe('a site strangers can open', () => {
     expect(localAI({ ATLAS_AI_PROVIDER: 'claude-code' })).toBe('claude-code'); expect(localAI({ ...env, ATLAS_AI_PROVIDER: 'claude-code', ATLAS_AI_DAILY: '50' })).toBeNull()
     expect(model({ ...env, OPENAI_API_KEY: 'sk-x' })).toBeNull(); expect(aiStatus({ ...env, OPENAI_API_KEY: 'sk-x', ATLAS_AI_DAILY: '50' }).ready).toBe(true)
     expect([realPrices({ ATLAS_REAL_PRICES: 'on' }), realPrices({ ...env, ATLAS_REAL_PRICES: 'on' }), realPrices({ ...env, ATLAS_REAL_PRICES: 'permitted' })]).toEqual([true, false, true])
+  })
+  test('on Cloudflare the visitor is who Cloudflare says, there is never an AI, and no address means closed', async () => {
+    const seen: string[] = [], env_ = (success = true) => ({ LIMIT: { limit: async ({ key }: { key: string }) => { seen.push(key); return { success } } } })
+    const ask = (path: string, init: RequestInit = {}) => new Request(`${URL_}/api/${path}`, { ...init, headers: { host: 'atlas.example', 'x-forwarded-for': '1.1.1.1', 'cf-connecting-ip': '2001:db8:1:2:3::4', 'content-type': 'application/json' } })
+    vi.stubEnv('ATLAS_PUBLIC_URL', ''); expect((await worker.fetch(ask('status'), env_())).status).toBe(503)
+    vi.stubEnv('ATLAS_PUBLIC_URL', URL_); vi.stubEnv('OPENAI_API_KEY', 'sk-x'); vi.stubEnv('ATLAS_AI_DAILY', '')
+    expect((await worker.fetch(ask('status'), env_())).status).toBe(200); expect(seen).toEqual(['2001:db8:1:2'])
+    expect((await worker.fetch(ask('agent', { method: 'POST', body: '{}' }), env_())).status).toBe(503)
+    expect((await worker.fetch(ask('status'), env_(false))).status).toBe(429)
   })
   test('a limit starts over when its time passes', () => {
     const ok = limiter(1, 1000)

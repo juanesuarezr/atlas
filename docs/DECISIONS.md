@@ -26,3 +26,4 @@
 | 22 | A shared trip travels inside its link instead of on a server | No database, no accounts, and nothing of the traveller's to protect or lose | Long links, no revoking, no later updates |
 | 23 | One variable, `ATLAS_PUBLIC_URL`, separates the owner's copy from a public one | Everything risky closes together, and a forgotten setting leaves the site closed rather than open | Limits are counted per server, in memory |
 | 24 | On a public site the AI has a daily limit and the simple planner takes over | The owner pays for each question. Gemini's free tier also may not serve visitors in Europe ([terms](https://aistudio.google.com/docs/terms), read 28 December 2026) | After the limit, only common requests are understood |
+| 25 | The public copy runs on Cloudflare Workers, without AI | Same Hono API, files served free of charge, limits per visitor built in | 10 ms of processor time per request on the free plan, and no AI until there is a shared daily counter |

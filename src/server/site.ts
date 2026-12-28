@@ -21,7 +21,7 @@ export function limiter(max: number, windowMs: number) {
 
 /** The address the nearest proxy saw: the last one in the list, because a visitor can write the earlier ones. The server listens only on this computer, so a public site always has that proxy. An IPv6 home owns a whole /64, so that counts as one. */
 export function visitor(c: Context): string {
-  const from = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || socket(c)
-  return from.includes(':') && !from.includes('.') ? from.split(':').slice(0, 4).join(':') : from
+  return household(c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || socket(c))
 }
+export const household = (from: string) => from.includes(':') && !from.includes('.') ? from.split(':').slice(0, 4).join(':') : from
 const socket = (c: Context) => { try { return getConnInfo(c).remote.address ?? 'unknown' } catch { return 'unknown' } }

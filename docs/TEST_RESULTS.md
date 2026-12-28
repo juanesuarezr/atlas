@@ -6,7 +6,7 @@ Run on 28 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 148 of 148 passed, 10 files |
+| Unit and integration | `npm test` | 149 of 149 passed, 10 files |
 | Browser | `npm run e2e` | 26 of 26 passed, 1.5 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |

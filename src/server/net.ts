@@ -20,6 +20,8 @@ export function record(e: Omit<LogEntry, 'at'>): void {
 export const correlation = () => randomUUID().slice(0, 8)
 
 const cache = new Map<string, { until: number; value: unknown }>()
+// Cloudflare forbids waiting for a download that another visitor's request started
+const sharing = navigator.userAgent !== 'Cloudflare-Workers'
 const pending = new Map<string, Promise<unknown>>()
 export const cacheStats = () => ({ entries: cache.size, pending: pending.size })
 export const clearCache = () => cache.clear()
@@ -36,7 +38,7 @@ export async function call<T>(url: string, o: Options): Promise<T> {
     try {
       const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 12_000), ...(o.signal && !key ? [o.signal] : [])])
       let r: Response
-      try { r = await (o.fetcher ?? fetch)(url, { ...o.init, signal, headers: { 'user-agent': 'atlas-local/0.1', ...o.init?.headers } }) } catch (e) {
+      try { r = await (o.fetcher ?? fetch)(url, { ...o.init, signal, headers: { 'user-agent': `atlas/0.2${process.env.ATLAS_CONTACT ? ` (${process.env.ATLAS_CONTACT})` : ''}`, ...o.init?.headers } }) } catch (e) {
         const timedOut = (e as Error).name === 'TimeoutError'
         throw new ProviderError(o.provider, timedOut ? 'timeout' : 'unavailable', timedOut ? 'The provider took too long' : 'The provider could not be reached')
       }
@@ -53,6 +55,6 @@ export async function call<T>(url: string, o: Options): Promise<T> {
       throw e
     } finally { if (key) pending.delete(key) }
   })()
-  if (key) pending.set(key, run)
+  if (key && sharing) pending.set(key, run)
   return run
 }

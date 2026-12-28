@@ -41,7 +41,7 @@ export function normalizeRides(raw: unknown): Departure[] {
 }
 
 export async function departures(q: z.infer<typeof TransitQuery>, now = new Date(), fetcher?: typeof fetch): Promise<Departures> {
-  const contact = process.env.ATLAS_CONTACT, ask = async (at: string) => normalizeRides(await call<unknown>(`https://api.transitous.org/api/v5/plan?${new URLSearchParams({ fromPlace: `${q.from.lat},${q.from.lon}`, toPlace: `${q.to.lat},${q.to.lon}`, time: at, numItineraries: '5' })}`, { provider: 'Transitous', op: 'departures', ttlMs: 6 * 36e5, timeoutMs: 25_000, fetcher, init: { headers: { 'user-agent': `atlas-local/0.2${contact ? ` (${contact})` : ''}` } } }))
+  const ask = async (at: string) => normalizeRides(await call<unknown>(`https://api.transitous.org/api/v5/plan?${new URLSearchParams({ fromPlace: `${q.from.lat},${q.from.lon}`, toPlace: `${q.to.lat},${q.to.lon}`, time: at, numItineraries: '5' })}`, { provider: 'Transitous', op: 'departures', ttlMs: 6 * 36e5, timeoutMs: 25_000, fetcher }))
   const source: Source = { provider: 'Transitous', retrievedAt: new Date().toISOString(), dataType: 'live', sourceUrl: 'https://transitous.org/sources/', attribution: 'Timetables from the operators listed by Transitous. Map data © OpenStreetMap contributors.' }
   const list = await ask(q.at)
   if (list.length) return { list, source }
