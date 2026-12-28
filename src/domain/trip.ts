@@ -337,14 +337,15 @@ export function flightSearchFor(t: Trip) {
 export const quoteFlights = (t: Trip): FlightOffer[] => { const q = flightSearchFor(t); return q ? demoFlights(q) : [] }
 
 /** Makes nights match the flight dates by changing the longest unlocked stay. Never drops a stop. */
-export function fitNights(t: Trip): Trip {
+/** `keep` is the stop whose nights the traveller just chose: it changes only when no other can. */
+export function fitNights(t: Trip, keep?: string): Trip {
   const s = stopSchedule(t), back = returnSlice(t)
   if (!s.length) return t
   const target = back?.depart.date ?? addDays(t.start, t.days - 1)
   let gap = diffDays(s.at(-1)!.depart, target)
   const stops = t.stops.map((x) => ({ ...x }))
   while (gap !== 0) {
-    const pool = stops.filter((x) => !x.locked && (gap > 0 || x.nights > 1))
+    const free = stops.filter((x) => !x.locked && (gap > 0 || x.nights > 1)), others = free.filter((x) => x.id !== keep), pool = others.length ? others : free
     if (!pool.length) throw new PlanError('There are fewer nights available than destinations. Remove a destination or add days.')
     const pick = pool.reduce((a, b) => (gap > 0 ? b.nights / city(b.cityId).nights < a.nights / city(a.cityId).nights : b.nights / city(b.cityId).nights > a.nights / city(a.cityId).nights) ? b : a)
     pick.nights += Math.sign(gap); gap -= Math.sign(gap)

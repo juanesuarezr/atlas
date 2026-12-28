@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { create } from 'zustand'
-import { diffTrips, execute, interpretEdit, LAYERS, UiAction, type AppMode, type CommandName, type LayerId } from '../domain/commands.ts'
+import { diffTrips, execute, fixAll, interpretEdit, LAYERS, UiAction, type AppMode, type CommandName, type LayerId } from '../domain/commands.ts'
 import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { countryName, createTrip, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights } from '../domain/providers.ts'
 import { localize } from './names.ts'
-import { flightSearchFor, LockedError, PlanError, stopSchedule, uid } from '../domain/trip.ts'
+import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
 import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
 import { bundledRates, cities, city } from '../domain/world.ts'
@@ -54,7 +54,7 @@ setLang(boot.lang)
 export type LiveRoad = { minutes: number; km: number; path: LngLat[]; hasToll: boolean; hasFerry: boolean; elevation?: [number, number][]; source: Source }
 export type State = {
   trips: Record<string, Trip>; versions: Record<string, Version[]>; activeId: string | null; past: Trip[]; future: Trip[]
-  mode: AppMode; panel: Panel; stopId: string | null; day: number; focusPlace: string | null; highlight: string | null
+  mode: AppMode; panel: Panel; stopId: string | null; kept: string | null; day: number; focusPlace: string | null; highlight: string | null
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null
   proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
@@ -63,7 +63,7 @@ export type State = {
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
-  request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
+  kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
   lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
@@ -104,6 +104,16 @@ export function remove(id: string) {
 
 const readable = (e: unknown) => (e instanceof PlanError || e instanceof LockedError ? e.message : null)
 /** Runs a registered command for the traveller. Every button that changes a trip comes through here. */
+/** Every suggested fix as one step, so one undo takes it all back. */
+export function resolve(): string {
+  const s = get(), trip = active()
+  if (!trip) return ''
+  const next = fixAll({ trip, saved: [], rates: s.rates, actor: 'user', offers: s.offers?.offers }, s.kept ?? undefined), rest = conflicts(next).filter((c) => c.severity !== 'info'), left = rest.length
+  if (next !== trip) commit(next)
+  say(left ? t('{n} did not fit. Remove them or give that city another night.', { n: left }) : 'All set', { undo: next !== trip })
+  return rest.map((c) => c.id).join()
+}
+export function dropItems(ids: string[]) { const trip = active(); if (trip) { commit(ids.reduce((x, id) => (x.items.some((i) => i.id === id && !i.locked) ? removeItem(x, id) : x), trip)); say('Removed', { undo: true }) } }
 export function run(name: CommandName, args: Record<string, unknown> = {}): unknown {
   const s = get(), trip = active()
   try {
@@ -203,7 +213,7 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
   const s = get(), trip = active()
   if (s.status?.ai.ready && !s.offline) return askAgent(text)
   // No model: the deterministic reader handles new trips, exploration and simple edits
-  const edits = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' })
+  const edits = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
   if (edits) {
     let next = trip, optimize = false
     try { for (const e of edits) { if (e.command === 'optimizeItinerary') { optimize = true; continue } next = execute(e.command, e.args, { trip: next, saved: [], rates: s.rates, actor: 'agent' }).trip ?? next } } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }); return }
@@ -212,6 +222,9 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
     return
   }
   const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
+  // With a trip open, only a clear new request may leave it
+  const fresh = c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long')
+  if (trip && !fresh) return say('That was not understood, so nothing changed. Try: add Naples, 3 people, 4 nights in Rome, budget $4,000. Free conversation needs the AI agent.', { bad: true })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }

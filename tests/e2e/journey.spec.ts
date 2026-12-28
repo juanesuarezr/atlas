@@ -43,7 +43,7 @@ test('the whole journey, from an empty globe to an exported trip', async ({ page
     await tab(page, 'Route')
     await page.getByLabel('Add a destination').selectOption('hiroshima')
     await expect(page.locator('.stops .stop')).toHaveCount(4)
-    await button(page, 'Remove Hiroshima').click()
+    await page.locator('.stop-name', { hasText: 'Hiroshima' }).click(); await button(page, 'Remove Hiroshima').click()
     await expect(page.locator('.stops .stop')).toHaveCount(3)
   })
   await test.step('7. build the itinerary', async () => {
@@ -118,7 +118,7 @@ test('the whole journey, from an empty globe to an exported trip', async ({ page
     expect(after).toEqual(before)
   })
   await test.step('16. restore the earlier version', async () => {
-    await button(page, 'Remove Osaka').click(); await expect(page.locator('.stops .stop')).toHaveCount(2)
+    await page.locator('.stop-name', { hasText: 'Osaka' }).click(); await button(page, 'Remove Osaka').click(); await expect(page.locator('.stops .stop')).toHaveCount(2)
     await mode(page, 'Compare'); await page.locator('.versions li', { hasText: 'Saved by hand' }).getByRole('button', { name: 'Restore' }).click()
     await expect.poll(async () => (await saved(page)).stops.length).toBe(3)
     expect((await saved(page)).items).toEqual(before.items)
@@ -149,7 +149,7 @@ test('a second, unrelated trip: two people around Europe, reordered by hand', as
   const t = await saved(page)
   expect([t.originId, t.travelers.length, t.budget]).toEqual(['madrid', 2, { amount: 400000, currency: 'EUR' }])
   const names = () => page.locator('.stops .stop-name strong').allInnerTexts(), first = await names()
-  await button(page, `Move ${first[0]} later`).click()
+  await page.locator('.stop-name').first().click(); await button(page, `Move ${first[0]} later`).click()
   expect(await names()).toEqual([first[1], first[0], first[2]])
   await mode(page, 'Budget')
   const before = await total(page)
@@ -166,6 +166,15 @@ test('the assistant proposes, only the traveller applies', async ({ page }) => {
   await expect.poll(async () => (await saved(page)).budget.amount).toBe(400000)
 })
 
+test('a shorter stay shows one line to fix, never moves the chosen nights, and can be undone', async ({ page }) => {
+  await japan(page); await page.locator('.stop-name').first().click()
+  const less = page.getByRole('group', { name: 'Nights in Tokyo' }).getByRole('button').first(); while (await less.isEnabled()) await less.click()
+  await button(page, 'Fix it for me').click(); expect((await saved(page)).stops[0].nights).toBe(1)
+  const n = (await saved(page)).items.length
+  await button(page, 'Remove what does not fit').click(); await expect(page.locator('.attention')).toHaveCount(0)
+  expect((await saved(page)).items.length).toBeLessThan(n)
+  await page.locator('.notice').getByRole('button', { name: 'Undo' }).click(); expect((await saved(page)).items.length).toBe(n)
+})
 test('a locked flight cannot be replaced', async ({ page }) => {
   await japan(page); await tab(page, 'Flights')
   await button(page, 'Lock the flight').click()

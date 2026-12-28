@@ -6,8 +6,8 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 123 of 123 passed, 7 files |
-| Browser | `npm run e2e` | 21 of 21 passed, 1.3 minutes |
+| Unit and integration | `npm test` | 124 of 124 passed, 7 files |
+| Browser | `npm run e2e` | 22 of 22 passed, 1.4 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |
 | Secret scan | Pattern search over tracked files and the built app | None. The only matches are made-up strings in a test |

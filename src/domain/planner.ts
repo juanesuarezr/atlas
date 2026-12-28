@@ -79,7 +79,7 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
   if (start && (Number.isNaN(Date.parse(start)) || Date.parse(start) < now.getTime() - 864e5)) start = null
   if (!start) {
     // "may" is also a verb, so months only count after a preposition or with a day number
-    const m = MONTHS.findIndex((w) => new RegExp(`\\b(in|en|during|for|early|late|mid|next|of|de|\\d{1,2}(st|nd|rd|th)?)\\s+(${w.join('|')})\\b|\\b(${w.join('|')})\\s+\\d{1,2}\\b`).test(s))
+    const m = MONTHS.findIndex((w) => new RegExp(`\\b(in|en|para|during|for|early|late|mid|next|of|de|\\d{1,2}(st|nd|rd|th)?)\\s+(${w.join('|')})\\b|\\b(${w.join('|')})\\s+\\d{1,2}\\b`).test(s))
     if (m >= 0) {
       const d = +(s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of |de )?(?:${MONTHS[m].join('|')})`))?.[1] ?? s.match(new RegExp(`(?:${MONTHS[m].join('|')})\\s+(\\d{1,2})\\b`))?.[1] ?? 10)
       const year = now.getUTCFullYear() + (Date.UTC(now.getUTCFullYear(), m, d) < now.getTime() + 3 * 864e5 ? 1 : 0)
@@ -90,11 +90,13 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
     }
   }
 
-  const amount = s.match(/(?:(us\$|\$|€|£|usd|eur|gbp|cop|jpy)\s*)([\d][\d.,]*)\s*(k|m|million|millones|mil)?\b/) ?? s.match(/()\b([\d][\d.,]*)\s*(k|million|millones|mil)?\s*(usd|dollars|dolares|eur|euros|gbp|pounds|cop|pesos|jpy|yen)\b/)
+  // The named currency wins over the sign: "$12 millones de pesos" is pesos
+  const amount = s.match(/()\b(\d[\d.,]*)\s*(k|million|millones|millon|mil)?\s*(?:de\s+)?(usd|dollars|dolares|eur|euros|gbp|pounds|cop|pesos|jpy|yen)\b/)
+    ?? s.match(/(?:(us\$|\$|€|£|usd|eur|gbp|cop|jpy)\s*)(\d[\d.,]*)\s*(k|million|millones|millon|mil|m)?\b/) ?? s.match(/()\b(\d[\d.,]*)\s*(million|millones|millon)\b/)
   let money: Money | null = null
   if (amount) {
     const raw = amount[2].replace(/[.,]$/, ''), clean = /[.,]\d{1,2}$/.test(raw) ? raw.replace(/[.,](?=\d{3})/g, '').replace(',', '.') : raw.replace(/[.,]/g, '')
-    const mult = { k: 1e3, mil: 1e3, m: 1e6, million: 1e6, millones: 1e6 }[amount[3] ?? ''] ?? 1
+    const mult = { k: 1e3, mil: 1e3, m: 1e6, million: 1e6, millones: 1e6, millon: 1e6 }[amount[3] ?? ''] ?? 1
     const tag = amount[1] || amount[4] || '$'
     const cur = /€|eur/.test(tag) ? 'EUR' : /£|gbp|pound/.test(tag) ? 'GBP' : /cop|pesos/.test(tag) ? 'COP' : /jpy|yen/.test(tag) ? 'JPY' : 'USD'
     // A bare $ is the local peso or dollar when the amount makes sense as a trip budget in it, US dollars otherwise

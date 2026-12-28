@@ -166,7 +166,7 @@ export const COMMANDS = {
     return { trip: next, result: 'Updated' }
   }),
   requoteFlights: define('edit', 'Prices the flights again for the current route and dates.', z.object({}), (c) => ({ trip: requote(need(c)), result: 'Priced' })),
-  fitNights: define('edit', 'Adjusts nights so they match the flight dates.', z.object({}), (c) => ({ trip: fitNights(need(c)), result: 'Adjusted' })),
+  fitNights: define('edit', 'Adjusts nights so they match the flight dates.', z.object({ keep: z.string().max(100).optional() }), (c, a) => ({ trip: fitNights(need(c), a.keep), result: 'Adjusted' })),
   createTripAlternative: define('edit', 'Proposes one of the plans returned by optimizeItinerary as a separate scenario.', z.object({ strategy: z.enum(['balanced', 'cheapest', 'fastest', 'comfort']) }), (c, a) => { const t = need(c), alt = (c.alternatives ?? optimizeTrip(t, c.rates).alternatives).find((x) => x.strategy === a.strategy); if (!alt) throw new PlanError('That strategy gives the same plan as another one'); return { trip: alt.trip, result: explain(t, metrics(t, c.rates), alt.trip, alt.metrics).map((m) => text(m, t.budget.currency)) } }),
 
   // --- interface
@@ -186,15 +186,30 @@ export function execute(name: string, args: unknown, ctx: Ctx): Outcome {
   return c.run(ctx, parsed.data)
 }
 
+/** Applies every suggested fix it can, dates and flights first. What does not fit anywhere stays as it was. */
+export function fixAll(ctx: Ctx & { trip: Trip }, keep?: string): Trip {
+  let trip = ctx.trip
+  const tried = new Set<string>()
+  for (;;) {
+    const list = conflicts(trip).filter((c) => c.severity !== 'info' && c.fix && !tried.has(c.id + JSON.stringify(c.fix.args)))
+    const next = list.find((c) => !c.itemId) ?? list[0]
+    if (!next || tried.size > 200) return trip
+    tried.add(next.id + JSON.stringify(next.fix!.args))
+    try { trip = execute(next.fix!.command as CommandName, next.fix!.command === 'fitNights' ? { keep } : next.fix!.args, { ...ctx, trip }).trip ?? trip } catch { /* no room: left for the traveller */ }
+  }
+}
+
 // ---------------------------------------------------------------- typed follow-ups without an AI model
 /** Understands short edits of the open trip ("add Nara", "3 people", "budget $4000", "18 days"). null when it does not. */
-export function interpretEdit(textIn: string, ctx: Ctx): { command: CommandName; args: Record<string, unknown> }[] | null {
+export function interpretEdit(textIn: string, ctx: Ctx, currency = 'USD'): { command: CommandName; args: Record<string, unknown> }[] | null {
   const t = ctx.trip
   if (!t) return null
-  const s = textIn.toLowerCase(), p = parseRequest(textIn, ctx.now, t.originId), out: { command: CommandName; args: Record<string, unknown> }[] = []
+  const s = textIn.toLowerCase(), p = parseRequest(textIn, ctx.now, t.originId, currency), out: { command: CommandName; args: Record<string, unknown> }[] = []
   const named = p.cityIds
   if (/\b(remove|skip|drop|without|quita|elimina|sin)\b/.test(s)) for (const id of named) { const st = t.stops.find((x) => x.cityId === id); if (st) out.push({ command: 'removeDestination', args: { stopId: st.id } }) }
   else if (/\b(add|include|also|agrega|anade|añade|incluye)\b/.test(s)) for (const id of named) if (!t.stops.some((x) => x.cityId === id)) out.push({ command: 'addDestination', args: { cityId: id } })
+  const nights = s.match(/\b(\d{1,2})\s*(?:nights?|noches?)\b/), only = named.length === 1 && t.stops.find((x) => x.cityId === named[0])
+  if (nights && only && !out.length) return [{ command: 'setNights', args: { stopId: only.id, nights: +nights[1] } }]
   if (named.length && !out.length) return null
   const change: Record<string, unknown> = {}
   if (p.budget) { const m = convert(p.budget, t.budget.currency, ctx.rates); change.budget = m.amount / 10 ** digits(m.currency) }

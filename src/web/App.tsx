@@ -22,7 +22,8 @@ export function App() {
   const [layersOpen, setLayers] = useState(false), [tripsOpen, setTrips] = useState(false), [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half'), panel = useRef<HTMLElement>(null)
   const welcome = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
   useEffect(() => { void refreshStatus(); void refreshRates() }, [])
-  useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, s.stopId, s.activeId, s.visiting])
+  const page = s.panel === 'overview' ? null : s.stopId
+  useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, page, s.activeId, s.visiting])
   useEffect(() => { if (s.notice) { const id = setTimeout(() => set({ notice: null }), 7000); return () => clearTimeout(id) } }, [s.notice])
   useEffect(() => {
     const f = (e: KeyboardEvent) => { if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return; e.preventDefault(); if (e.shiftKey) redo(); else undo() }
@@ -68,6 +69,6 @@ export function App() {
     {s.preview && trip && <Preview trip={trip} />}
     {trip && <Printable trip={trip} />}
     {s.settings && <Settings />}{tripsOpen && <Trips onClose={() => setTrips(false)} />}
-    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}</div>}
+    {(s.notice || s.saveError) && <div className={cls('notice', (s.notice?.bad || s.saveError) && 'bad')} role={s.notice?.bad || s.saveError ? 'alert' : 'status'}>{s.saveError ? t('This browser is out of space, so changes are not being saved. Export your trip or delete an old one.') : tError(s.notice!.text)}{s.notice?.undo && <button type="button" onClick={() => { undo(); set({ notice: null }) }}>{t('Undo')}</button>}</div>}
   </div>
 }

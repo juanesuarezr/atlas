@@ -23,6 +23,8 @@ describe('currency by country', () => {
   test('suggested amounts are round and never fall under the smallest coin', () => { expect(rounded(major(6_800_840, 'COP'))).toEqual(major(6_800_000, 'COP')); expect(rounded({ amount: 123456, currency: 'USD' }, 3).amount).toBe(123000); expect(rounded({ amount: 7, currency: 'JPY' }).amount).toBe(7) })
   test('a bare $ means pesos only when the amount makes sense in pesos', () => {
     expect(parseRequest('Japan for 15 days with $14,000,000', NOW, 'bogota', 'COP').budget).toEqual(major(14_000_000, 'COP'))
+    for (const x of ['12 millones de pesos', '$12 millones de pesos', '12 millones', '$12.000.000', '12 millones de pesos colombianos']) expect(parseRequest(`Italia 12 días con ${x}`, NOW, 'bogota', 'COP').budget, x).toEqual(major(12_000_000, 'COP'))
+    expect(parseRequest('Italia 12 días con 3 mil dólares para abril', NOW, 'bogota', 'COP')).toMatchObject({ budget: major(3000, 'USD'), start: '2027-04-10' })
     expect(parseRequest('Japan for 15 days with $3,500', NOW, 'bogota', 'COP').budget?.currency).toBe('USD')
   })
   test('every city has practical facts for its country', () => { expect([...new Set(cities.map((c) => c.cc))].filter((cc) => !COUNTRIES[cc])).toEqual([]) })

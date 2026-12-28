@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { budget } from '../../src/domain/budget.ts'
-import { diffTrips, execute, interpretEdit, type Ctx } from '../../src/domain/commands.ts'
+import { fixAll, diffTrips, execute, interpretEdit, type Ctx } from '../../src/domain/commands.ts'
 import { fromJson, toCsv, toGeoJson, toIcs, toJson } from '../../src/domain/export.ts'
 import { createTrip, explore, parseRequest, EXAMPLES } from '../../src/domain/planner.ts'
 import { flightDates } from '../../src/domain/providers.ts'
@@ -136,9 +136,18 @@ describe('commands', () => {
     t = run(t, 'removeDestination', { stopId: t.stops[1].id })
     expect(t.stops.map((s) => s.cityId)).toEqual(['tokyo', 'kyoto', 'osaka'])
   })
+  test('one step fixes what a shorter stay broke, and keeps every activity', () => {
+    const t = plan(), short = run(t, 'setNights', { stopId: t.stops[0].id, nights: t.stops[0].nights - 1 }), bad = (x: typeof t) => conflicts(x).filter((c) => c.severity !== 'info').length
+    const fixed = fixAll({ trip: short, saved: [], rates, now: NOW, actor: 'user' }, t.stops[0].id)
+    expect(fixed.stops[0].nights).toBe(short.stops[0].nights)
+    expect(bad(short)).toBeGreaterThan(0); expect(bad(fixed)).toBeLessThan(bad(short)); expect(fixed.items.length).toBe(short.items.length)
+    expect(conflicts(fixed).some((c) => c.id === 'return-date')).toBe(false)
+  })
   test('plain words edit the open trip, in both languages', () => {
     const t = plan(), of = (s: string) => interpretEdit(s, ctx(t))?.map((e) => e.command)
     expect(of('add Hiroshima')).toEqual(['addDestination']); expect(of('quita Osaka')).toEqual(['removeDestination']); expect(of('budget $4,000')).toEqual(['updateTripConstraints']); expect(of('make it cheaper')).toEqual(['optimizeItinerary']); expect(of('3 people')).toEqual(['updateTripConstraints'])
+    expect(interpretEdit('3 noches en Tokio', ctx(t))).toEqual([{ command: 'setNights', args: { stopId: t.stops[0].id, nights: 3 } }])
+    expect(of('¿qué puedo hacer en Tokio si llueve?')).toBeUndefined()
     const more = run(t, 'updateTripConstraints', interpretEdit('3 people', ctx(t))![0].args)
     expect(more.travelers.length).toBe(3)
     expect(diffTrips(t, more, rates).map((m) => m[0])).toContain('{a} travellers becomes {b}')

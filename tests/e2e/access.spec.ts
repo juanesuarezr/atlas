@@ -11,7 +11,7 @@ test('no automatic accessibility failures on any screen', async ({ page }) => {
   await page.goto('/'); await expect(page.locator('#ask')).toBeVisible(); await audit(page, 'welcome')
   await mode(page, 'Explore'); await expect(page.locator('.cards li').first()).toBeVisible(); await audit(page, 'explore')
   await page.locator('.cards button').first().click(); for (const x of ['What to do', 'Tours', 'Food', 'Getting there']) { await button(page, x).click(); await audit(page, `city, ${x}`) }
-  await japan(page); await audit(page, 'route')
+  await japan(page); await audit(page, 'route'); await page.locator('.stop-name').first().click(); await audit(page, 'route, open stop')
   for (const x of ['Flights', 'Stays', 'Days', 'Prepare']) { await tab(page, x); await page.waitForTimeout(600); await audit(page, x) }
   await mode(page, 'Compare'); await button(page, 'Find better versions').click(); await button(page, 'Keep as a scenario').first().click(); await audit(page, 'compare')
   await mode(page, 'Budget'); await audit(page, 'budget'); await mode(page, 'Travel'); await audit(page, 'travel')
@@ -26,6 +26,7 @@ test('a trip can be made and changed with the keyboard alone', async ({ page }) 
   await button(page, 'Build this trip').focus(); await page.keyboard.press('Enter')
   await expect(page.locator('.stops .stop')).toHaveCount(2)
   const was = await page.locator('.stop-name strong').first().innerText()
+  await page.locator('.stop-name').first().focus(); await page.keyboard.press('Enter')
   await button(page, `Move ${was} later`).focus(); await page.keyboard.press('Enter')
   await expect(page.locator('.stop-name strong').first()).not.toHaveText(was)
 })
