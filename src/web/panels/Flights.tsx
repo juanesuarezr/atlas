@@ -57,6 +57,7 @@ export function Flights({ trip }: { trip: Trip }) {
       const on = trip.flight?.id === o.id
       return <li key={o.id} className={cls(on && 'on', highlight === o.id && 'hover')} onMouseEnter={() => set({ highlight: o.id })} onMouseLeave={() => set({ highlight: null })}>
         <div className="row spread"><strong className="mono big">{show(o.price)}</strong><span className="badges">{o.price.amount === cheapest && <em>{t('Cheapest')}</em>}{totalMinutes(o) === fastest && <em>{t('Fastest')}</em>}{o.selfTransfer && <em className="bad">{t('Self-transfer')}</em>}<Tag type={o.source.dataType} /></span></div>
+        <p>{[...new Set(o.slices.flatMap((s) => s.segments.map((g) => g.carrier)))].join(', ')}</p>
         {o.price.currency !== cur && <small>{t('Sold in {x}, converted at the {d} rate', { x: o.price.currency, d: rates.date })}</small>}
         {o.slices.map((s, i) => <Slice key={i} slice={s} />)}
         <p className="facts"><Luggage size={14} aria-hidden /> {o.bags === null ? t('Bag policy unknown') : o.bags ? t('{n} checked bag included', { n: o.bags }) : t('No checked bag')}. {o.refundable === null ? t('Refund rules unknown') : o.refundable ? t('Refundable') : t('Not refundable')}.{expired(o) && ` ${t('Expired')}`}{by === 'best' && ` ${t('Score {n}', { n: num(Math.round(bestScore(o, party))) })}`}</p>

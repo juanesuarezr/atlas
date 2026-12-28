@@ -54,7 +54,8 @@ export function duffel(token: string, fetcher: typeof fetch = fetch): FlightProv
       const body = JSON.stringify({ data: { slices: q.slices.map((s) => ({ origin: s.from, destination: s.to, departure_date: s.date })), passengers: [...Array(q.adults).fill({ type: 'adult' }), ...Array(q.children).fill({ type: 'child' })], cabin_class: q.cabin === 'premium' ? 'premium_economy' : q.cabin, max_connections: 2 } })
       const r = await call<{ data?: { offers?: unknown[] } }>(`${API}/offer_requests?return_offers=true&supplier_timeout=15000`, { provider: 'Duffel', op: 'search', timeoutMs: 22_000, init: { method: 'POST', headers, body }, signal, fetcher })
       if (!Array.isArray(r.data?.offers)) throw new ProviderError('Duffel', 'bad-response', 'The provider sent an unexpected answer')
-      return r.data.offers.slice(0, 60).flatMap((o) => normalize(o, q.cabin) ?? [])
+      // Busy routes answer with hundreds of offers: keep the 60 cheapest
+      return r.data.offers.flatMap((o) => normalize(o, q.cabin) ?? []).sort((a, b) => a.price.amount - b.price.amount).slice(0, 60)
     },
     async refreshOffer(offer, _q, signal) {
       if (!/^off_\w+$/.test(offer.id)) return null

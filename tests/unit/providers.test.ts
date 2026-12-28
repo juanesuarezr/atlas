@@ -40,9 +40,9 @@ describe('Duffel adapter', () => {
     expect(await kind(duffel('x', answer({ data: {} })).search(Q))).toBe('bad-response')
     expect(await kind(duffel('x', vi.fn(async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }) }) as unknown as typeof fetch).search(Q))).toBe('timeout')
   })
-  test('good offers survive bad neighbours, and the token never reaches the log', async () => {
+  test('good offers survive bad neighbours, cheapest first, and the token never reaches the log', async () => {
     const list = await duffel('secret-token', answer({ data: { offers: [offer(), { id: 'broken' }, offer({ id: 'off_2', total_amount: '900' })] } })).search(Q)
-    expect(list.map((o) => o.id)).toEqual(['off_1', 'off_2'])
+    expect(list.map((o) => o.id)).toEqual(['off_2', 'off_1'])
     expect(JSON.stringify(recent())).not.toContain('secret-token')
   })
   test('refreshing refuses ids that are not offers', async () => { const f = answer({}); expect(await duffel('x', f).refreshOffer({ ...demoFlights(Q)[0], id: '../orders' }, Q)).toBeNull(); expect(f).not.toHaveBeenCalled() })

@@ -53,7 +53,7 @@ function Overview({ trip }: { trip: Trip }) {
         return [
           <li key={stop.id} className={cls('stop', drag === stop.id && 'dragging')} draggable={!stop.locked} onDragStart={(e) => { setDrag(stop.id); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
             <button type="button" className="stop-name" onClick={() => set({ stopId: stop.id, day: 0, panel: 'day' })}><strong>{s.city.name}</strong><small>{t(countryName(s.city.cc))}. {date(s.arrive)} → {date(s.depart)}</small></button>
-            <Stepper label={t('Nights in {x}', { x: s.city.name })} value={stop.nights} min={1} max={60} unit={t('nights')} onChange={(nights) => run('setNights', { stopId: stop.id, nights })} />
+            <Stepper label={t('Nights in {x}', { x: s.city.name })} value={stop.nights} min={1} max={60} unit={t(stop.nights === 1 ? 'night' : 'nights')} onChange={(nights) => run('setNights', { stopId: stop.id, nights })} />
             <button type="button" className="stop-stay" onClick={() => set({ stopId: stop.id, panel: 'stay', focusPlace: null })}><BedDouble size={14} aria-hidden /> {stop.stay ? `${stop.stay.name}, ${about(stop.stay.nightly)}` : t('Choose a place to stay')}</button>
             <button type="button" className="stop-stay" onClick={() => set({ stopId: stop.id, day: 0, panel: 'day' })}><CalendarDays size={14} aria-hidden /> {t('{n} activities', { n: activities })}</button>
             <button type="button" className="stop-stay" onClick={() => visit(s.city.id)}><Compass size={14} aria-hidden /> {t('Tours, food and stays')}</button>

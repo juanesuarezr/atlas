@@ -9,7 +9,7 @@ Version 0.2.0, the travel market. 27 December 2026. Not published anywhere.
 | 2 Demonstration trip | Done | Bogotá, Tokyo, Kyoto, Osaka, Bogotá and four more samples |
 | 3 Planning engine | Done | Editing, conflicts, budget, exact optimizer, scenarios |
 | 4 AI | Done | 41 tools, proposals, checked with one real local model |
-| 5 Providers | Partly | Valhalla, Open-Meteo, Frankfurter, Transitous and Overpass are live. Duffel, Viator and Ticketmaster are written but untested with real keys. No live accommodation |
+| 5 Providers | Partly | Valhalla, Open-Meteo, Frankfurter, Transitous and Overpass are live. Duffel works with a test token. Viator and Ticketmaster are written but untested with real keys. No live accommodation |
 | 6 City exploration | Done | Buildings, stays, places, real walking routes, matrix and walking areas |
 | 7 Cinematic preview | Done | Whole trip or one day, image and video capture |
 | 8 Expanded planning | Mostly | Explore, flexible dates, road trips, weather, preparation, timetables. No toll prices |
@@ -18,7 +18,7 @@ Version 0.2.0, the travel market. 27 December 2026. Not published anywhere.
 
 ## Next
 
-1. Add the keys that are free to get (Duffel test, Viator, Ticketmaster), run real searches and fix what differs.
+1. Add the keys that are free to get (Viator, Ticketmaster), run real searches and fix what differs.
 2. Connect Claude, ChatGPT and Gemini as simply as possible.
 3. Choose a host. Then accounts, sync and sharing.
 4. Decide whether ATLAS will charge. Transitous, Open-Meteo and the public Valhalla server are for non-commercial or fair use, so a paid version needs paid sources.

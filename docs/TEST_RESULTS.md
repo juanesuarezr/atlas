@@ -34,7 +34,9 @@ Every browser test also fails on an uncaught error or an unexpected console erro
 
 - Real departures from Transitous between Madrid and Barcelona, and lines inside a city.
 
-Not run: Duffel, Viator, Ticketmaster, Anthropic, OpenAI or Google with real keys. Safari, Firefox, physical phones.
+- Duffel with a test token: five searches and one refreshed offer.
+
+Not run: Duffel with a live token, Viator, Ticketmaster, Anthropic, OpenAI or Google with real keys. Safari, Firefox, physical phones.
 
 ## Measurements
 

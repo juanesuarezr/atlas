@@ -9,5 +9,6 @@ export default defineConfig({
     { name: 'phone', testMatch: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
     { name: 'tablet', testMatch: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 820, height: 1180 }, hasTouch: true } },
   ],
-  webServer: { command: 'npm run build && node scripts/dev.ts --preview', env: { PORT: '3100', API_PORT: '8100' }, url: 'http://127.0.0.1:3100', timeout: 180_000, reuseExistingServer: !process.env.CI },
+  // Empty keys win over .env: tests never spend the owner's quota
+  webServer: { command: 'npm run build && node scripts/dev.ts --preview', env: { PORT: '3100', API_PORT: '8100', DUFFEL_ACCESS_TOKEN: '', VIATOR_API_KEY: '', TICKETMASTER_API_KEY: '', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GOOGLE_GENERATIVE_AI_API_KEY: '', ATLAS_AI_PROVIDER: '' }, url: 'http://127.0.0.1:3100', timeout: 180_000, reuseExistingServer: !process.env.CI },
 })
