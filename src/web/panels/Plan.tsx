@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, BedDouble, CalendarDays, ChevronDown, Compass, FileText, Lock, LockOpen, Plane, Share2, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, BedDouble, CalendarDays, ChevronDown, Compass, FileText, Lock, LockOpen, Map as MapIcon, Plane, Play, Share2, Trash2, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { budget } from '../../domain/budget.ts'
 import { conflicts, days, setLeg, stopSchedule, type Conflict } from '../../domain/trip.ts'
@@ -38,7 +38,9 @@ export function Plan({ trip }: { trip: Trip }) {
   return (
     <div className="panel-body">
       <Tabs label={t('Trip sections')} value={panel} options={[['overview', t('Route')], ['flights', t('Flights')], ['stay', t('Stays')], ['day', t('Days')], ...(trip.road ? [['road', t('Road')] as ['road', string]] : []), ['prepare', t('Prepare')]]} onChange={(p) => set({ panel: p, focusPlace: null, ...((p === 'stay' || p === 'day') && !useAtlas.getState().stopId && trip.stops[0] ? { stopId: trip.stops[0].id, day: 0 } : {}), ...(p === 'overview' || p === 'flights' || p === 'road' ? { stopId: null } : {}) })} />
-      {panel === 'overview' && <Overview trip={trip} />}
+      {panel === 'overview' && <>
+        <div className="hero"><button type="button" className="hero-map" aria-label={t('See the map')} onClick={() => set({ front: 'map' })} /><Button onClick={() => set({ front: 'map' })}><MapIcon size={16} aria-hidden /> {t('See the map')}</Button>{trip.stops.length > 0 && <Button kind="primary" onClick={() => set({ preview: true })}><Play size={14} aria-hidden /> {t('Preview my trip')}</Button>}</div>
+        <div className="under"><Overview trip={trip} /></div></>}
       {panel === 'flights' && <Flights trip={trip} />}
       {panel === 'stay' && <Stays trip={trip} />}
       {panel === 'day' && <DayView trip={trip} />}

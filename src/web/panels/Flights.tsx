@@ -7,7 +7,7 @@ import type { Cabin, FlightOffer, Trip } from '../../domain/types.ts'
 import { airports, airportsNear, arriveZone, city, departZone } from '../../domain/world.ts'
 import { api, commit, patch, run, say, searchOffers, set, useAtlas } from '../store.ts'
 import { date, num, t, time } from '../i18n.ts'
-import { Button, cls, Icon, safeUrl, SourceNote, Tag, useMoney } from '../ui.tsx'
+import { Button, cls, Icon, Refine, safeUrl, SourceNote, Tag, useMoney } from '../ui.tsx'
 
 const RANK: Record<Ranking, string> = { best: 'Best overall', cheapest: 'Cheapest', fastest: 'Fastest', fewest: 'Fewest connections', departure: 'Best departure time', arrival: 'Best arrival time' }
 
@@ -36,6 +36,7 @@ export function Flights({ trip }: { trip: Trip }) {
   return <>
     <div className="row spread"><h2>{t('Flights')}</h2>{trip.flight && <span><Icon label={t('Check this price again')} disabled={checking} onClick={refresh}><RefreshCw size={16} className={checking ? 'turn' : ''} /></Icon><Icon label={trip.flightLocked ? t('Unlock the flight') : t('Lock the flight')} aria-pressed={trip.flightLocked} onClick={() => patch({ flightLocked: !trip.flightLocked })}>{trip.flightLocked ? <Lock size={16} /> : <LockOpen size={16} />}</Icon></span>}</div>
     <p className="hint">{q.slices.map((s) => `${s.from} → ${s.to}, ${date(s.date)}`).join('. ')}. {party === 1 ? t('1 traveller') : t('{n} travellers', { n: party })}</p>
+    <Refine active={by !== 'best' || stops < 9 || bag || hours < 99 || noSelf || flex || !!line}>
     <div className="form">
       <label>{t('Sort by')}<select value={by} onChange={(e) => setBy(e.target.value as Ranking)}>{RANKINGS.map((r) => <option key={r} value={r}>{t(RANK[r])}</option>)}</select></label>
       <label>{t('Cabin')}<select value={trip.cabin} disabled={trip.flightLocked} onChange={(e) => run('updateTripConstraints', { cabin: e.target.value as Cabin })}><option value="economy">{t('Economy')}</option><option value="premium">{t('Premium economy')}</option><option value="business">{t('Business')}</option><option value="first">{t('First')}</option></select></label>
@@ -50,6 +51,7 @@ export function Flights({ trip }: { trip: Trip }) {
       <Fares label={t('Leaving')} list={calendar} value={trip.start} disabled={trip.flightLocked} onPick={(start) => run('updateTripConstraints', { start })} />
       {!!back.length && <Fares label={t('Coming back')} list={back} value={q.slices[1].date} disabled={trip.flightLocked} onPick={(d) => run('updateTripConstraints', { days: diffDays(trip.start, d) + 1 })} />}</>}
     {by === 'best' && <p className="hint">{t('Best overall adds to the price, per traveller: $18 per travel hour, $45 per connection, $120 for a self-transfer and $35 when no bag is included.')}</p>}
+    </Refine>
     {offers?.loading && <p className="loading" role="status">{t('Searching available flight offers')}</p>}
     {!!offers?.reports.length && <p className="hint">{t('Asked')}: {offers.reports.map((r) => `${r.provider} (${r.ok ? t('{n} offers', { n: r.offers }) : t(`failed: ${r.error}`)})`).join(', ')}</p>}
     {list.some((o) => o.selfTransfer) && <p className="hint">{t('Self-transfer: you change airline on your own. You may have to enter that country, collect your bags and check in again.')}</p>}

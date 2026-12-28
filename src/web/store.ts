@@ -60,13 +60,13 @@ export type State = {
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null; hotels: { stopId: string; list: StayOffer[] } | null
   proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean } | null; chat: ChatLine[]; thinking: boolean
-  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
+  lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; front: 'panel' | 'map' | 'ask'; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
   kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, hotels: null, proposal: null, chat: [], thinking: false,
-  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
+  lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, roads: {}, tracks: {}, undocked: false, front: 'panel', saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
 const get = useAtlas.getState
@@ -145,7 +145,7 @@ export function defaultRequest(): Constraints {
 /** Opens Explore with what the traveller had there, or a fresh search. */
 export function browse() { const s = get(), c = s.request ?? defaultRequest(); set({ mode: 'explore', visiting: null, stopId: null, request: c, ...(c.intent === 'explore' && !s.exploring ? { exploring: exploreFrom(c) } : {}) }) }
 /** Opens the page of a city. */
-export const visit = (id: string) => set((s) => ({ mode: 'explore', visiting: id, hovered: id, focusPlace: null, stopId: null, request: s.request ?? defaultRequest() }))
+export const visit = (id: string) => set((s) => ({ mode: 'explore', front: 'panel', visiting: id, hovered: id, focusPlace: null, stopId: null, request: s.request ?? defaultRequest() }))
 export const editDraft = (p: Partial<Constraints>) => set((s) => ({ request: { ...(s.request ?? defaultRequest()), ...p } }))
 export const inTrip = (trip: Trip | null, cityId: string) => trip?.stops.find((x) => x.cityId === cityId)
 /** Adds something from the marketplace to the open trip when it visits that city, or to the route being put together. */
@@ -275,7 +275,7 @@ export function approve() {
   const s = get(), p = s.proposal
   if (!p) return
   if (p.isNew || !s.trips[p.trip.id]) add(p.trip); else { saveVersion('Before proposal'); commit(p.trip) }
-  set({ proposal: null, mode: s.mode === 'explore' ? 'plan' : s.mode, request: null, exploring: null })
+  set({ proposal: null, front: 'panel', mode: s.mode === 'explore' ? 'plan' : s.mode, request: null, exploring: null })
 }
 
 // ---------------------------------------------------------------- sharing by link

@@ -19,7 +19,7 @@ test('the whole journey, from an empty globe to an exported trip', async ({ page
     await ask(page, JAPAN)
     await expect(page.getByRole('heading', { name: 'Your request, as understood' })).toBeVisible()
     await expect(page.locator('.route-draft li')).toHaveCount(3)
-    await expect(page.getByLabel('Total budget (USD)')).toHaveValue('3500')
+    await expect(page.getByLabel('Total budget (USD)')).toHaveValue('3,500')
     await button(page, 'Build this trip').click()
     await expect(page.locator('.stops .stop')).toHaveCount(3)
   })

@@ -7,6 +7,8 @@ export default defineConfig({
   projects: [
     { name: 'desktop', testIgnore: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 1440, height: 900 } } },
     { name: 'phone', testMatch: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+    // What every browser on an iPhone uses, in the space its bars leave free. Playwright's WebKit loses mouse clicks on this macOS, so only the test that taps runs here
+    { name: 'iphone', testMatch: /small\.spec/, grep: /one thing/, use: { ...devices['iPhone 15'], viewport: { width: 393, height: 675 }, locale: 'en-US', launchOptions: {} } },
     { name: 'tablet', testMatch: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 820, height: 1180 }, hasTouch: true } },
   ],
   // Empty keys win over .env: tests never spend the owner's quota

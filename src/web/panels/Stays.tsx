@@ -11,7 +11,7 @@ import { t } from '../i18n.ts'
 import { api, patch, run, say, set, useAtlas } from '../store.ts'
 import { theWorld } from '../world/View.tsx'
 import { Outside, searchLinks, stars, useHotels } from './Market.tsx'
-import { Button, cls, safeUrl, Tabs, Tag, useMoney } from '../ui.tsx'
+import { Button, cls, Refine, safeUrl, Tabs, Tag, useMoney } from '../ui.tsx'
 
 export function StopTabs({ trip }: { trip: Trip }) {
   const stopId = useAtlas((s) => s.stopId)
@@ -48,17 +48,19 @@ function StaysIn({ trip, stop }: { trip: Trip; stop: Trip['stops'][number] }) {
   }
   const reach = async (s: StayOffer) => {
     if (area === s.id) { setArea(null); void theWorld()?.setArea(null); return }
-    try { const r = await api<{ geojson: GeoJSON.FeatureCollection }>('isochrone', { at: { lat: s.lat, lon: s.lon }, minutes: [10, 20] }); setArea(s.id); void theWorld()?.setArea(r.geojson); theWorld()?.go({ center: [s.lon, s.lat], zoom: 13.2, pitch: 35 }) } catch (e) { say((e as Error).message, { bad: true }) }
+    try { const r = await api<{ geojson: GeoJSON.FeatureCollection }>('isochrone', { at: { lat: s.lat, lon: s.lon }, minutes: [10, 20] }); setArea(s.id); set({ front: 'map' }); void theWorld()?.setArea(r.geojson); theWorld()?.go({ center: [s.lon, s.lat], zoom: 13.2, pitch: 35 }) } catch (e) { say((e as Error).message, { bad: true }) }
   }
   return <>
     <h2>{t('Where should I stay?')}</h2>
     <StopTabs trip={trip} />
     <p className="hint">{planned ? t('Compared against your {n} planned places in {x}: total stay plus the local transport each location would need.', { n: planned, x: c.name }) : t('Add activities in {x} to compare locations against your real plan.', { x: c.name })}</p>
     {best && current && best.stay.id !== current.stay.id && <div className="ask"><p>{t('{a} works out {m} cheaper than {b} once transport is included.', { a: best.stay.name, m: usdc(current.adjustedCents - best.adjustedCents), b: current.stay.name })}{cheap.stay.id !== best.stay.id && ` ${t('{a} has the lowest rate, but moving around adds {m}.', { a: cheap.stay.name, m: usdc(cheap.mobilityCents) })}`}</p></div>}
-    <div className="form">{!real && <label>{t('Type')}<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="">{t('Any')}</option>{StayKind.options.map((k) => <option key={k} value={k}>{t(k)}</option>)}</select></label>}<label>{t('Sort by')}<select value={sort} onChange={(e) => setSort(e.target.value as 'fit')}><option value="fit">{t('Total with transport')}</option><option value="price">{t('Nightly rate')}</option></select></label><label>{t('Distance to the centre')}<select value={far} onChange={(e) => setFar(+e.target.value)}><option value={0}>{t('Any')}</option>{[1, 2, 5].map((n) => <option key={n} value={n}>{t('Up to {n} km', { n })}</option>)}</select></label></div>
     <Outside links={searchLinks(c.name, sched.arrive, sched.depart, trip.travelers.length).sleep} note={t('Real prices for your dates')} />
+    <Refine active={!!on.length || !!kind || !!max || sort !== 'fit' || !!far}>
+    <div className="form">{!real && <label>{t('Type')}<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="">{t('Any')}</option>{StayKind.options.map((k) => <option key={k} value={k}>{t(k)}</option>)}</select></label>}<label>{t('Sort by')}<select value={sort} onChange={(e) => setSort(e.target.value as 'fit')}><option value="fit">{t('Total with transport')}</option><option value="price">{t('Nightly rate')}</option></select></label><label>{t('Distance to the centre')}<select value={far} onChange={(e) => setFar(+e.target.value)}><option value={0}>{t('Any')}</option>{[1, 2, 5].map((n) => <option key={n} value={n}>{t('Up to {n} km', { n })}</option>)}</select></label></div>
     <label className="slider">{t('Nightly limit')}: <output>{max ? usdc(max * 100) : t('None')}</output><input type="range" min={0} max={Math.ceil(Math.max(...scored.map((s) => s.stay.nightly.amount)) / 100)} value={max} onChange={(e) => setMax(+e.target.value)} /></label>
     <div className="chips">{FILTERS.filter(([f]) => !real || f === 'breakfast' || f === 'freeCancellation').map(([f, label]) => <button type="button" className="chip" key={f} aria-pressed={on.includes(f)} onClick={() => setOn(on.includes(f) ? on.filter((x) => x !== f) : [...on, f])}>{t(label)}</button>)}</div>
+    </Refine>
     <p className="hint">{real ? t('Prices from trivago for one room. City taxes may be paid at the hotel.') : hotels?.error ? t('Real hotels could not be loaded. These are demonstration places.') : t('Guest ratings are not shown: no review source is connected.')}</p>
     {!!planned && <Button disabled={busy || walks?.key === key} onClick={measure}>{busy ? t('Measuring walking routes') : walks?.key === key ? t('Walking times measured') : t('Measure real walking times')}</Button>}
     {!hotels && <p className="loading" role="status">{t('Looking for hotels on your dates')}</p>}

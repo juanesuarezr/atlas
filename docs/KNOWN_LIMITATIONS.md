@@ -46,4 +46,4 @@
 - Provider details, place descriptions and some server messages stay in English when the interface is in Spanish.
 - Offline mode opens saved trips and panels. Map tiles, photos and live answers need a connection.
 - Video capture saves WebM in browsers that support recording a canvas.
-- Checked only in Chromium on one Apple silicon Mac. Safari, Firefox and real phones were not tested. Small screens were tested by emulation.
+- Checked in Chromium, and the phone layout also in WebKit, on one Apple silicon Mac. The Safari app, Firefox and real phones were not tested. Small screens were tested by emulation.

@@ -145,11 +145,11 @@ export class World {
   private frame(pts: LngLat[], ms: number) {
     if (pts.length === 1) return this.go({ center: pts[0], zoom: 10.5, pitch: 35 }, ms)
     const [w, s, e, n] = bounds(pts), span = Math.max(e - w, (n - s) * 1.6)
-    const box = this.map.getContainer(), pad = this.map.getPadding()
+    const box = this.map.getContainer(), pad = this.map.getPadding(), free = box.clientHeight - pad.top! - pad.bottom!, strip = free < 300
     // Beyond a hemisphere a bounding box means nothing: look at the middle from far away
-    if (span > 95) return this.go({ center: [(w + e) / 2, Math.max(-35, Math.min(50, (s + n) / 2 + (span > 150 ? 18 : 0)))], zoom: Math.log2(Math.min(box.clientWidth - pad.left! - pad.right!, box.clientHeight) / 330) + 0.62 }, ms)
-    const cam = this.map.cameraForBounds([w, s, e, n], { padding: 70, maxZoom: 13 })
-    if (cam?.center) { const c = cam.center as { lng: number; lat: number }; this.go({ center: [c.lng, c.lat], zoom: Math.max(1.4, (cam.zoom ?? 4) - 0.15), pitch: span < 25 ? 28 : 0 }, ms) }
+    if (span > 95) return this.go({ center: [(w + e) / 2, Math.max(-35, Math.min(50, (s + n) / 2 + (span > 150 ? 18 : 0)))], zoom: Math.log2(Math.min(box.clientWidth - pad.left! - pad.right!, strip ? free * 1.3 : box.clientHeight) / 330) + 0.62 }, ms)
+    const cam = this.map.cameraForBounds([w, s, e, n], { padding: strip ? free * 0.16 : 70, maxZoom: 13 })
+    if (cam?.center) { const c = cam.center as { lng: number; lat: number }; this.go({ center: [c.lng, c.lat], zoom: Math.max(strip ? 0.4 : 1.4, (cam.zoom ?? 4) - 0.15), pitch: span < 25 ? 28 : 0 }, ms) }
   }
   back() { const c = this.previous.pop(); if (c) this.go(c, 1600, false) }
   topDown() { const c = this.camera(), flat = (c.pitch ?? 0) > 5; this.map.easeTo({ pitch: flat ? 0 : 58, bearing: flat ? 0 : c.bearing, duration: this.reduced ? 0 : 900 }) }

@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, Plane, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, Plane, SlidersHorizontal } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { convert, major, rounded } from '../../domain/money.ts'
 import { plain, countryName, estimateRoute, explore, orderRoute, REGIONS, ROUTES, type Constraints } from '../../domain/planner.ts'
@@ -6,9 +6,9 @@ import { span } from '../../domain/time.ts'
 import { adviseLegs, legOptions } from '../../domain/trip.ts'
 import { INTERESTS, type Interest, type Money } from '../../domain/types.ts'
 import { cities, city, cityPhoto } from '../../domain/world.ts'
-import { date, t } from '../i18n.ts'
+import { date, num, t } from '../i18n.ts'
 import { build, defaultRequest, editDraft, exploreFrom, set, useAtlas, visit } from '../store.ts'
-import { Button, cls, Stepper, Tabs, Tag, Text, useMoney } from '../ui.tsx'
+import { Button, cls, Refine, Stepper, Tabs, Tag, Text, useMoney } from '../ui.tsx'
 import { MODE_ICON, MODE_NAME } from './icons.ts'
 import { Market } from './Market.tsx'
 
@@ -32,7 +32,7 @@ function Basics({ c, update, open: start }: { c: Constraints; update: (p: Partia
     {open && <div className="form">
       <label>{t('From')}<select value={c.originId} onChange={(e) => update({ originId: e.target.value })}>{byName(cities).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
       <label>{t('Leaving')}<input type="date" value={c.start} min={new Date().toISOString().slice(0, 10)} onChange={(e) => e.target.value && update({ start: e.target.value })} /></label>
-      <label className="wide">{t('Total budget')} ({cur})<input key={cur} type="number" inputMode="numeric" min="0" placeholder={t('No limit')} value={c.budget ? units(c.budget) : ''} onChange={(e) => update({ budget: +e.target.value > 0 ? major(+e.target.value, cur) : null })} /></label>
+      <label className="wide">{t('Total budget')} ({cur})<input key={cur} inputMode="numeric" autoComplete="off" maxLength={15} placeholder={t('No limit')} value={c.budget ? num(units(c.budget)) : ''} onChange={(e) => { const v = +e.target.value.replace(/\D/g, ''); update({ budget: v > 0 ? major(v, cur) : null }) }} /></label>
       <div className="trio wide"><div className="field"><span>{t('Days')}</span><Stepper label={t('Days')} value={c.days} min={2} max={120} onChange={(days) => update({ days })} /></div>
         <div className="field"><span>{t('Adults')}</span><Stepper label={t('Adults')} value={c.travelers} min={1} max={12} onChange={(travelers) => update({ travelers })} /></div>
         <div className="field"><span>{t('Children')}</span><Stepper label={t('Children')} value={c.children} max={Math.min(8, 12 - c.travelers)} onChange={(children) => update({ children })} /></div></div>
@@ -55,13 +55,13 @@ function Browse() {
     <Basics c={c} update={update} open={false} />
     <Tabs label={t('What to look for')} value={tab} options={[['places', t('Destinations')], ['routes', t('Routes between countries')]]} onChange={setTab} />
     {tab === 'routes' ? <Routes c={c} update={update} /> : <>
-      <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t('City or country')} aria-label={t('City or country')} />
+      <Refine active={!!c.interests.length || !!q.region || !!q.warm || (q.sort ?? 'match') !== 'match'} beside={<input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t('City or country')} aria-label={t('City or country')} />}>
       <InterestPicker value={c.interests} onChange={(interests) => update({ interests })} />
       <div className="filters">
         <label><span className="sr">{t('Region')}</span><select value={q.region ?? ''} onChange={(e) => set({ exploring: { ...q, region: e.target.value || undefined } })}><option value="">{t('Anywhere')}</option>{q.region && !REGIONS[q.region] && <option value={q.region}>{t(q.region)}</option>}{Object.keys(REGIONS).map((r) => <option key={r} value={r}>{t(r)}</option>)}</select></label>
         <label><span className="sr">{t('Sort')}</span><select value={q.sort ?? 'match'} onChange={(e) => set({ exploring: { ...q, sort: e.target.value as 'match' } })}><option value="match">{t('Best match')}</option><option value="price">{t('Lowest cost')}</option><option value="time">{t('Shortest flight')}</option></select></label>
         <button type="button" className="chip" aria-pressed={!!q.warm} title={t('Warm, 24° or more')} onClick={() => set({ exploring: { ...q, warm: !q.warm } })}>{t('Warm')}</button>
-      </div>
+      </div></Refine>
       <p className="hint">{t('{n} places', { n: list.length })}. {t('Total for {d} days and {p}, flights included.', { d: c.days, p: people === 1 ? t('1 traveller') : t('{n} travellers', { n: people }) })} <Tag type="demo" /></p>
       {!list.length && <p className="empty">{t('Nothing matches. Try a longer flight, another region or fewer filters.')}</p>}
       <ul className="cards">{list.map((x) => { const photo = cityPhoto(x.city.id); return (
@@ -107,20 +107,21 @@ function Draft() {
   const addTo = (v: string) => update({ cityIds: [...c.cityIds, ...(v.startsWith('cc:') ? free.filter((x) => x.cc === v.slice(3)).slice(0, 3).map((x) => x.id) : [v])].slice(0, 9) })
   const way = (a: string, b: string) => { const best = adviseLegs(legOptions(a, b, c.start).filter((l) => !c.road || l.mode === 'drive'), c.travelers + c.children)[0]; return best && { Icon: MODE_ICON[best.leg.mode], text: t('Best by {m} to {x}: {time}, {p}', { m: t(MODE_NAME[best.leg.mode]).toLowerCase(), x: city(b).name, time: span(best.leg.minutes), p: about(best.leg.price) }) } }
   const move = (i: number, d: number) => update({ cityIds: c.cityIds.with(i, c.cityIds[i + d]).with(i + d, c.cityIds[i]) })
-  return <div className="panel-body">
+  return <div className="panel-body draft">
+    <Button kind="plain" className="back" onClick={() => update({ intent: 'explore' })}><ArrowLeft size={16} aria-hidden /> {t('Keep exploring')}</Button>
     <h2>{c.assumptions.length ? t('Your request, as understood') : t('Your route')}</h2>
     {!!c.questions.length && <div className="ask">{c.questions.map((q) => <p key={q[0]}><Text m={q} /></p>)}</div>}
-    <Basics c={c} update={update} open={!!c.assumptions.length} />
-    <InterestPicker value={c.interests} onChange={(interests) => update({ interests })} />
     <div className="row spread"><h3>{t('Destinations')}</h3>{c.cityIds.length > 2 && !c.road && <Button kind="plain" onClick={() => update({ cityIds: orderRoute(c.cityIds, c.originId) })}>{t('Shortest order')}</Button>}</div>
     <ol className="route-draft">{c.cityIds.map((id, i) => { const n = picks.filter((p) => p.cityId === id).length, hint = i < c.cityIds.length - 1 && way(id, c.cityIds[i + 1]); return <li key={`${id}${i}`}><button type="button" className="name" onClick={() => visit(id)}>{city(id).name}<small>{t(countryName(city(id).cc))}{n > 0 && `, ${t('{n} plans chosen', { n })}`}</small></button><span className="tools"><button type="button" aria-label={t('Move {x} earlier', { x: city(id).name })} disabled={!i} onClick={() => move(i, -1)}><ChevronDown size={16} className="up" /></button><button type="button" aria-label={t('Move {x} later', { x: city(id).name })} disabled={i === c.cityIds.length - 1} onClick={() => move(i, 1)}><ChevronDown size={16} /></button><button type="button" aria-label={t('Remove {x}', { x: city(id).name })} onClick={() => update({ cityIds: c.cityIds.filter((_, k) => k !== i), picks: picks.filter((p) => p.cityId !== id) })}>×</button></span>{hint && <p className="way"><hint.Icon size={14} aria-hidden /> {hint.text}</p>}</li> })}</ol>
     <label className="inline">{t('Add a city')}<select value="" onChange={(e) => e.target.value && addTo(e.target.value)}><option value="">{t('City or whole country')}</option>{countries.sort((a, b) => a.name.localeCompare(b.name)).map(({ cc, name, list }) => <optgroup key={cc} label={name}>{list.length > 1 && <option value={`cc:${cc}`}>{t('All of {x}', { x: name })}</option>}{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}</select></label>
+    <Basics c={c} update={update} open={!!c.assumptions.length} />
+    <InterestPicker value={c.interests} onChange={(interests) => update({ interests })} />
     <button type="button" className="fold" aria-expanded={more} onClick={() => setMore(!more)}><ChevronDown size={15} aria-hidden /> {t('More options')}</button>
     {more && <div className="col">
       <label className="check"><input type="checkbox" checked={c.road} onChange={(e) => update({ road: e.target.checked })} />{t('Travel between cities by car')}</label>
       <label className="check"><input type="checkbox" checked={c.strict} disabled={!c.budget} onChange={(e) => update({ strict: e.target.checked })} />{t('Never exceed the budget')}</label>
       <label className="check"><input type="checkbox" checked={c.stepFree} onChange={(e) => update({ stepFree: e.target.checked })} />{t('Step-free access needed')}</label></div>}
     {!!(c.assumptions.length + c.unsupported.length) && <details open className="assume"><summary>{t('Assumed for you')}</summary><ul>{[...c.assumptions, ...c.unsupported].map((a) => <li key={a[0]}><Text m={a} /></li>)}</ul></details>}
-    <div className="sticky"><Button kind="primary" disabled={!c.cityIds.length} onClick={() => build(c)}>{t('Build this trip')}</Button><Button onClick={() => update({ intent: 'explore' })}>{t('Keep exploring')}</Button></div>
+    <div className="sticky"><Button kind="primary" disabled={!c.cityIds.length} onClick={() => build(c)}>{t('Build this trip')}</Button></div>
   </div>
 }

@@ -66,6 +66,7 @@ export function WorldView() {
     w.onLayers = (x) => { layerState = x; listeners.forEach((f) => f(x)) }
     w.onPick = ({ kind, id }) => {
       const st = useAtlas.getState(), open = st.activeId ? st.trips[st.activeId] : null
+      if (st.mode !== 'explore' && kind !== 'city') set({ front: 'panel' })
       if (kind === 'city') {
         if (st.mode === 'explore') return visit(id)
         const stop = open?.stops.find((x) => x.cityId === id), c = findCity(id)
@@ -148,7 +149,7 @@ export function WorldView() {
     if (s.mode === 'explore' && s.exploring) world.fit([at(city(s.exploring.originId)), ...explore(s.exploring, s.rates).slice(0, 6).map((c) => at(c.city))], 2600)
   }, [looking, s.preview]) // eslint-disable-line react-hooks/exhaustive-deps
   const route = trip ? `${trip.id}:${trip.stops.map((x) => x.cityId).join()}` : ''
-  useEffect(() => { if (world && trip && !s.preview && s.mode !== 'explore' && !s.stopId) world.fit(tripPoints(trip)) }, [route, s.mode, s.preview, s.stopId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (world && trip && !s.preview && s.mode !== 'explore' && !s.stopId) world.fit(tripPoints(trip)) }, [route, s.mode, s.preview, s.stopId, s.front === 'map']) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const st = trip?.stops.find((x) => x.id === s.stopId)
     if (!world || !trip || !st || s.preview || (s.mode !== 'plan' && s.mode !== 'travel')) return

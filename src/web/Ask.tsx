@@ -1,11 +1,11 @@
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Compass, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXAMPLES } from '../domain/planner.ts'
 import { city } from '../domain/world.ts'
 import type { Msg, Trip } from '../domain/types.ts'
 import { format } from '../domain/money.ts'
 import { moneyLocale, t } from './i18n.ts'
-import { approve, ask, set, stopAgent, useAtlas, useTrip } from './store.ts'
+import { approve, ask, browse, set, stopAgent, useAtlas, useTrip } from './store.ts'
 import { Button, cls, Text } from './ui.tsx'
 
 const IDEAS = ['I want to travel from Bogotá to Japan for 15 days with a budget of $3,500. I want to visit Tokyo, Kyoto and Osaka, eat incredible food and experience Japanese culture.', 'Find warm destinations with beaches under $1,800', 'Plan a romantic trip to Italy for 10 days with $5,000', 'Find me the cheapest destinations from Bogotá in February']
@@ -21,14 +21,14 @@ export function Ask({ welcome }: { welcome: boolean }) {
   useEffect(() => { const l = log.current, q = l?.querySelectorAll<HTMLElement>('.user'); if (l && q?.length) l.scrollTo({ top: q[q.length - 1].offsetTop - l.offsetTop - 13 }) }, [chat, open])
   return <section className={cls('ask-bar', welcome && 'welcome')} aria-label={t('Ask ATLAS')}>
     {welcome && <h1>{t('Where do you want to go?')}</h1>}
-    {proposal && <div className="proposal" role="status"><strong>{proposal.shared ? t('Someone shared this trip with you') : proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? summary(proposal.trip) : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul><div className="row"><Button kind="primary" onClick={approve}>{proposal.shared ? t('Save to my trips') : t('Apply')}</Button><Button onClick={() => set({ proposal: null })}>{t('Discard')}</Button></div></div>}
+    {proposal && <div className="proposal" role="status"><strong>{proposal.shared ? t('Someone shared this trip with you') : proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? summary(proposal.trip) : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul><div className="row"><Button kind="primary" onClick={approve}>{proposal.shared ? t('Save to my trips') : t('Apply')}</Button><Button onClick={() => set({ proposal: null, front: 'panel' })}>{t('Discard')}</Button></div></div>}
     {open && !!chat.length && <div className="chat" ref={log} aria-live="polite">{chat.slice(-8).map((m) => <div key={m.id} className={m.role}>{m.role === 'user' ? <p>{m.text}</p> : (m.text ? <p>{t(m.text)}</p> : <p className="loading">{t(m.tools.length ? DOING.find(([r]) => r.test(m.tools.at(-1)!.name))![1] : 'Working')}</p>)}</div>)}<Button className="close" onClick={() => setOpen(false)}>{t('Hide')}</Button></div>}
     <form onSubmit={(e) => { e.preventDefault(); send(text) }}>
       <label className="sr" htmlFor="ask">{t('Describe a trip or a change')}</label>
-      <textarea id="ask" rows={welcome ? 2 : 1} maxLength={2000} value={text} placeholder={welcome ? t('Two weeks in Japan with $3,500, great food, from Bogotá') : trip ? t('Change something: add Nara, 3 people, budget $4,000') : t('Describe a trip')} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text) } }} />
+      <textarea id="ask" rows={welcome ? 2 : 1} maxLength={2000} value={text} placeholder={welcome ? t('Two weeks in Japan with $3,500, great food, from Bogotá') : trip ? t('Change something: add Naples, 3 people, budget $4,000') : t('Describe a trip')} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text) } }} />
       {thinking ? <button type="button" className="send" aria-label={t('Stop')} onClick={stopAgent}><Square size={16} /></button> : <button type="submit" className="send" aria-label={t('Send')} disabled={!text.trim()}><ArrowUp size={18} /></button>}
     </form>
-    {welcome && !chat.length && <><ul className="ideas">{IDEAS.map((i) => <li key={i}><button type="button" onClick={() => send(t(i))}>{t(i)}</button></li>)}</ul><p className="samples">{t('Or open a sample:')} {EXAMPLES.map((e) => <button type="button" key={e.name} onClick={() => send(e.prompt)}>{t(e.name)}</button>)}</p></>}
+    {welcome && !chat.length && <><Button className="look" onClick={browse}><Compass size={17} aria-hidden /> {t('See destinations')}</Button><ul className="ideas">{IDEAS.map((i) => <li key={i}><button type="button" onClick={() => send(t(i))}>{t(i)}</button></li>)}</ul><p className="samples">{t('Or open a sample:')} {EXAMPLES.map((e) => <button type="button" key={e.name} onClick={() => send(e.prompt)}>{t(e.name)}</button>)}</p></>}
     <p className="engine">{smart ? t('You are talking to {x}.', { x: t(status!.ai.label!) }) : t('Simple planner, no AI.')} {status?.public ? <a href="/privacy.html">{t('Privacy and terms')}</a> : <button type="button" onClick={() => set({ connecting: true })}>{smart ? t('Change') : t('Connect an AI')}</button>}</p>
   </section>
 }
