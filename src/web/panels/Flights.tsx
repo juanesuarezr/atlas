@@ -4,7 +4,7 @@ import { bestScore, connections, demoFareCalendar, expired, rank, RANKINGS, tota
 import { addDays, diffDays, local, span } from '../../domain/time.ts'
 import { airportOf, flightSearchFor } from '../../domain/trip.ts'
 import type { Cabin, FlightOffer, Trip } from '../../domain/types.ts'
-import { airports, airportsNear, airportTz, city } from '../../domain/world.ts'
+import { airports, airportsNear, arriveZone, city, departZone } from '../../domain/world.ts'
 import { api, commit, patch, run, say, searchOffers, set, useAtlas } from '../store.ts'
 import { date, num, t, time } from '../i18n.ts'
 import { Button, cls, Icon, safeUrl, SourceNote, Tag, useMoney } from '../ui.tsx'
@@ -52,6 +52,7 @@ export function Flights({ trip }: { trip: Trip }) {
     {by === 'best' && <p className="hint">{t('Best overall adds to the price, per traveller: $18 per travel hour, $45 per connection, $120 for a self-transfer and $35 when no bag is included.')}</p>}
     {offers?.loading && <p className="loading" role="status">{t('Searching available flight offers')}</p>}
     {!!offers?.reports.length && <p className="hint">{t('Asked')}: {offers.reports.map((r) => `${r.provider} (${r.ok ? t('{n} offers', { n: r.offers }) : t(`failed: ${r.error}`)})`).join(', ')}</p>}
+    {list.some((o) => o.selfTransfer) && <p className="hint">{t('Self-transfer: you change airline on your own. You may have to enter that country, collect your bags and check in again.')}</p>}
     {!offers?.loading && !list.length && <p className="empty">{all.length ? t('No offer passes these filters.') : t('No provider returned offers for this route.')}</p>}
     <ul className="offers">{list.map((o) => {
       const on = trip.flight?.id === o.id
@@ -61,7 +62,7 @@ export function Flights({ trip }: { trip: Trip }) {
         {o.price.currency !== cur && <small>{t('Sold in {x}, converted at the {d} rate', { x: o.price.currency, d: rates.date })}</small>}
         {o.slices.map((s, i) => <Slice key={i} slice={s} />)}
         <p className="facts"><Luggage size={14} aria-hidden /> {o.bags === null ? t('Bag policy unknown') : o.bags ? t('{n} checked bag included', { n: o.bags }) : t('No checked bag')}. {o.refundable === null ? t('Refund rules unknown') : o.refundable ? t('Refundable') : t('Not refundable')}.{expired(o) && ` ${t('Expired')}`}{by === 'best' && ` ${t('Score {n}', { n: num(Math.round(bestScore(o, party))) })}`}</p>
-        <div className="row spread"><Button kind={on ? 'quiet' : 'primary'} disabled={on || trip.flightLocked || expired(o)} onClick={() => run('selectFlight', { offerId: o.id })}>{on ? t('In your plan') : t('Use this flight')}</Button>{safeUrl(o.bookingUrl) ? <a href={safeUrl(o.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('Book with {x}', { x: o.source.provider })}</a> : <small>{connections(o) ? '' : t('nonstop')}</small>}</div>
+        <div className="row spread"><Button kind={on ? 'quiet' : 'primary'} disabled={on || trip.flightLocked || expired(o)} onClick={() => run('selectFlight', { offerId: o.id })}>{on ? t('In your plan') : t('Use this flight')}</Button>{safeUrl(o.bookingUrl) ? <a href={safeUrl(o.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('Book with {x}', { x: o.source.provider })}</a> : o.slices.some((s) => s.bookingUrl) ? <span className="tickets">{o.slices.map((s, i) => safeUrl(s.bookingUrl) && <a key={i} href={safeUrl(s.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('Book {x}', { x: `${s.segments[0].from} → ${s.segments.at(-1)!.to}` })}</a>)}</span> : <small>{connections(o) ? '' : t('nonstop')}</small>}</div>
         <SourceNote source={o.source} />
       </li>
     })}</ul>
@@ -74,11 +75,11 @@ function Fares({ label, list, value, disabled, onPick }: { label: string; list: 
 }
 
 function Slice({ slice }: { slice: FlightOffer['slices'][number] }) {
-  const a = slice.segments[0], b = slice.segments.at(-1)!, za = airportTz(a.from) ?? 'UTC', zb = airportTz(b.to) ?? 'UTC'
+  const a = slice.segments[0], b = slice.segments.at(-1)!, za = departZone(a), zb = arriveZone(b)
   const extra = Math.round((Date.parse(local(b.arrive, zb).date) - Date.parse(local(a.depart, za).date)) / 864e5)
   return <details className="slice"><summary><span className="mono">{time(a.depart, za)} {a.from}</span><span className="track">{slice.segments.slice(1).map((g) => <i key={g.from + g.depart} title={g.from} />)}<small>{span(slice.minutes)}{slice.segments.length > 1 && `, ${slice.segments.slice(1).map((g) => g.from).join(' ')}`}</small></span><span className="mono">{time(b.arrive, zb)} {b.to}{extra > 0 && <sup>+{extra}</sup>}</span></summary>
     <ol>{slice.segments.map((g, i) => {
       const wait = i ? (Date.parse(g.depart) - Date.parse(slice.segments[i - 1].arrive)) / 6e4 : 0, night = wait >= 360
-      return <li key={g.depart}>{!!wait && <p className={cls('wait', night && 'bad')}>{t('{x} in {a}', { x: span(wait), a: airports[g.from]?.name ?? g.from })}{night && `, ${t('long connection')}`}</p>}<p>{g.carrier}{g.number && ` ${g.number}`}{g.operating && g.operating !== g.carrier && ` (${t('operated by {x}', { x: g.operating })})`}</p><p className="mono">{date(local(g.depart, airportTz(g.from) ?? 'UTC').date)} {time(g.depart, airportTz(g.from) ?? 'UTC')} {g.from} → {date(local(g.arrive, airportTz(g.to) ?? 'UTC').date)} {time(g.arrive, airportTz(g.to) ?? 'UTC')} {g.to}</p></li>
+      return <li key={g.depart}>{!!wait && <p className={cls('wait', night && 'bad')}>{t('{x} in {a}', { x: span(wait), a: airports[g.from]?.name ?? g.from })}{night && `, ${t('long connection')}`}</p>}<p>{g.carrier}{g.number && ` ${g.number}`}{g.operating && g.operating !== g.carrier && ` (${t('operated by {x}', { x: g.operating })})`}</p><p className="mono">{date(local(g.depart, departZone(g)).date)} {time(g.depart, departZone(g))} {g.from} → {date(local(g.arrive, arriveZone(g)).date)} {time(g.arrive, arriveZone(g))} {g.to}</p></li>
     })}</ol><small>{t('Times are local to each airport.')}</small></details>
 }

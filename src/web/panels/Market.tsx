@@ -5,7 +5,7 @@ import { appeal } from '../../domain/optimize.ts'
 import { countryName } from '../../domain/planner.ts'
 import { addDays, span } from '../../domain/time.ts'
 import { stopSchedule } from '../../domain/trip.ts'
-import type { Choice } from '../../domain/types.ts'
+import type { Choice, StayOffer } from '../../domain/types.ts'
 import { city, cityPhoto, gateway, places, restaurants } from '../../domain/world.ts'
 import type { Happening } from '../../server/events.ts'
 import type { Tour } from '../../server/viator.ts'
@@ -43,12 +43,19 @@ function useTours(cityId: string, wanted: boolean) {
   return r
 }
 
+export function useHotels(q: { cityId: string; from: string; nights: number; guests: number; originId: string }, wanted = true) {
+  const lang = useAtlas((s) => s.lang), key = `stays?city=${q.cityId}&from=${q.from}&nights=${q.nights}&guests=${q.guests}&market=${city(q.originId).cc}&language=${lang}`, [r, setR] = useState<{ key: string; connected: boolean; stays: StayOffer[]; error?: string } | null>(null)
+  useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ connected: boolean; stays: StayOffer[] }>(key, undefined, a.signal).then((x) => setR({ key, ...x })).catch((e: Error) => { if (e.name !== 'AbortError') setR({ key, connected: false, stays: [], error: e.message }) }); return () => a.abort() }, [key, wanted])
+  return r?.key === key ? r : null
+}
+export const stars = (s: StayOffer) => [t('{n} stars', { n: s.comfort }), s.rating && `${num(s.rating)}/10${s.reviews ? ` (${num(s.reviews)})` : ''}`].filter(Boolean).join(', ')
+
 export function Market({ cityId }: { cityId: string }) {
   const { request, status } = useAtlas(), trip = useTrip(), { show, about } = useMoney(), guide = useGuide(cityId), [tab, setTab] = useState<Tab>('see'), [cat, setCat] = useState('')
   const c = city(cityId), draft = request!, photo = cityPhoto(cityId), stop = inTrip(trip, cityId), inDraft = draft.cityIds.includes(cityId), rated = useTours(cityId, tab === 'tours')
   const update = (p: Partial<typeof draft>) => editDraft(p)
   const dates = stop && trip ? stopSchedule(trip).find((x) => x.stop.id === stop.id)! : null, from = dates?.arrive ?? draft.start, to = dates?.depart ?? addDays(from, c.nights), links = searchLinks(`${c.name}, ${t(countryName(c.cc))}`, from, to, draft.travelers)
-  const shows = useEvents(cityId, from, to, tab === 'tours'), sky = useForecast(c.lat, c.lon)?.now, k = c.climate[+from.slice(5, 7) - 1]
+  const shows = useEvents(cityId, from, to, tab === 'tours'), hotels = useHotels({ cityId, from, nights: dates?.nights || c.nights, guests: draft.travelers + draft.children, originId: draft.originId }, tab === 'sleep'), sky = useForecast(c.lat, c.lon)?.now, k = c.climate[+from.slice(5, 7) - 1]
   const see = useMemo(() => places.filter((p) => p.cityId === cityId).sort((a, b) => appeal(b, draft.interests) - appeal(a, draft.interests)), [cityId, draft.interests]), cats = [...new Set(see.map((p) => p.category))].sort()
   const eat = useMemo(() => restaurants.filter((r) => r.cityId === cityId).sort((a, b) => distanceKm(c, a) - distanceKm(c, b)), [cityId, c])
   const has = (title: string, placeId?: string) => (inDraft ? !!draft.picks?.some((p) => p.cityId === cityId && p.title === title) : !!trip?.items.some((i) => i.stopId === stop?.id && (placeId ? i.placeId === placeId : i.title === title)))
@@ -91,6 +98,8 @@ export function Market({ cityId }: { cityId: string }) {
     </>}
     {tab === 'sleep' && <>
       <Outside links={links.sleep} note={t('Real prices for your dates')} />
+      {!hotels && <p className="loading" role="status">{t('Looking for hotels on your dates')}</p>}{hotels?.error && <p className="hint">{t('Real hotels could not be loaded.')}</p>}
+      {!!hotels?.stays.length && <><h3>{t('Hotels on your dates')}</h3><ul className="listing">{hotels.stays.map((s) => <Card key={s.id} title={s.name} meta={[stars(s), s.breakfast && t('Breakfast'), s.freeCancellation && t('Free cancellation')].filter(Boolean).join(', ')} price={`${show(s.nightly)} ${t('a night')}`} url={s.bookingUrl} site on={false} onLook={() => look(s)} />)}</ul><p className="source">{t('Prices from trivago for one room. City taxes may be paid at the hotel.')}</p></>}
       <ul className="listing">{of('sleep').map(written)}</ul>{of('sleep').length ? note : guide !== undefined && <p className="empty">{t('No recommendations here yet. Use the links above.')}</p>}
     </>}
     {tab === 'move' && <>

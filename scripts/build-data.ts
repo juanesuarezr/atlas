@@ -118,7 +118,8 @@ const wanted = new Set([...HUBS, ...CITIES.flatMap((c) => c[6].split(','))].filt
 const airports: Record<string, any> = {}
 for (const l of lines.slice(1)) {
   const c = parseCsv(l), code = c[head.indexOf('iata_code')]
-  if (wanted.has(code)) airports[code] = { name: c[head.indexOf('name')], city: c[head.indexOf('municipality')], cc: c[head.indexOf('iso_country')], lat: round(+c[head.indexOf('latitude_deg')]), lon: round(+c[head.indexOf('longitude_deg')]) }
+  // Large airports with scheduled flights too: live offers connect through them
+  if (wanted.has(code) || (/^[A-Z]{3}$/.test(code) && c[head.indexOf('type')] === 'large_airport' && c[head.indexOf('scheduled_service')] === 'yes')) airports[code] = { name: c[head.indexOf('name')], city: c[head.indexOf('municipality')], cc: c[head.indexOf('iso_country')], lat: round(+c[head.indexOf('latitude_deg')]), lon: round(+c[head.indexOf('longitude_deg')]) }
 }
 for (const w of wanted) if (!airports[w]) failures.push('airport missing: ' + w)
 

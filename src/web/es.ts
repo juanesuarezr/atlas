@@ -114,6 +114,13 @@ const es: Record<string, string> = {
   'national park': 'parque nacional', 'charger': 'cargador', 'Rain now': 'Lluvia ahora', 'NASA satellite estimate, some hours old': 'Estimación satelital de la NASA, con algunas horas de retraso',
   'Ferry routes': 'Rutas de ferry', 'OpenStreetMap routes, no timetables': 'Rutas de OpenStreetMap, sin horarios', 'Cycleways': 'Ciclovías', 'Events on your dates': 'Eventos en tus fechas',
   'Tickets are sold by Ticketmaster.': 'Los tiquetes los vende Ticketmaster.',
+  // real prices
+  'Some demonstration prices': 'Algunos precios de demostración', 'Real flight and hotel prices': 'Vuelo y hoteles con precio real',
+  'Looking for hotels on your dates': 'Buscando hoteles en tus fechas', 'Real hotels could not be loaded.': 'No se pudieron cargar los hoteles reales.',
+  'Hotels on your dates': 'Hoteles en tus fechas', '{n} stars': '{n} estrellas', 'See on {x}': 'Ver en {x}', 'Book {x}': 'Comprar {x}',
+  'Prices from trivago for one room. City taxes may be paid at the hotel.': 'Precios de trivago por una habitación. El impuesto de la ciudad puede pagarse en el hotel.',
+  'Real hotels could not be loaded. These are demonstration places.': 'No se pudieron cargar los hoteles reales. Estos son de demostración.',
+  'Self-transfer: you change airline on your own. You may have to enter that country, collect your bags and check in again.': 'Conexión por tu cuenta: cambias de aerolínea sin ayuda. Quizá debas entrar a ese país, recoger las maletas y registrarte otra vez.',
   // connecting an AI
   'That AI is full right now. Your trip was not changed. Try again in a minute, or pick another one.': 'Esa IA está saturada ahora. Tu viaje no cambió. Intenta en un minuto o elige otra.',
   'Looking for places': 'Buscando lugares', 'Preparing the changes': 'Preparando los cambios',

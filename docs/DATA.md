@@ -11,7 +11,7 @@ The MIT licence covers ATLAS's own code. Everything here keeps its own terms. `d
 | `places.json` | Photo address, author and licence. The photo itself is loaded from Wikimedia, not bundled | [Wikimedia Commons](https://commons.wikimedia.org) | Per photo, shown under each one |
 | `restaurants.json` | Restaurants and cafes: position, cuisine, diet, hours | OpenStreetMap | ODbL 1.0 |
 | `ground.json` | Rail and road geometry between demonstration cities | OpenStreetMap through BRouter and Valhalla | ODbL 1.0 |
-| `airports.json` | The airports ATLAS uses | [OurAirports](https://ourairports.com/data/) | Public domain |
+| `airports.json` | The airports ATLAS uses, and every large airport with scheduled flights | [OurAirports](https://ourairports.com/data/) | Public domain |
 | `cities.json` | Monthly climate, 2023 to 2025 averages | [Open-Meteo archive](https://open-meteo.com/en/docs/historical-weather-api) (ERA5) | CC BY 4.0 |
 | `rates.json` | Fallback exchange rates with their date | [Frankfurter](https://frankfurter.dev) | Central bank reference rates |
 | `seed.ts` | Cities, tags, typical daily costs, intercity times and fares | Written for ATLAS. Costs and fares are **rough planning estimates** | MIT |

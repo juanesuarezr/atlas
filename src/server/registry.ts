@@ -1,6 +1,7 @@
 import type { FlightOffer } from '../domain/types.ts'
 import { dedupe, demoFlightProvider, type FlightProvider, type FlightSearch, type ProviderStatus } from '../domain/providers.ts'
 import { duffel } from './duffel.ts'
+import { kiwi, realPrices } from './real.ts'
 import { cities } from '../domain/world.ts'
 import { ProviderError, recent, type FailureKind } from './net.ts'
 import { aiStatus } from './model.ts'
@@ -8,7 +9,7 @@ import { aiStatus } from './model.ts'
 export type ProviderInfo = { id: string; name: string; kind: string; status: ProviderStatus; detail: string; coverage: string; auth: string; limits: string; freshness: string; attribution: string; caching: string; docs: string; env?: string; lastError?: string }
 
 export function flightProviders(env = process.env): FlightProvider[] {
-  return [...(env.DUFFEL_ACCESS_TOKEN ? [duffel(env.DUFFEL_ACCESS_TOKEN)] : []), demoFlightProvider]
+  return [...(realPrices(env) ? [kiwi()] : []), ...(env.DUFFEL_ACCESS_TOKEN ? [duffel(env.DUFFEL_ACCESS_TOKEN)] : []), demoFlightProvider]
 }
 
 export type ProviderReport = { provider: string; ok: boolean; offers: number; ms: number; error?: FailureKind }
@@ -25,7 +26,9 @@ export async function searchFlights(q: FlightSearch, providers = flightProviders
       return { offers: [], report: { provider: p.name, ok: false, offers: 0, ms: ms(), error: e instanceof ProviderError ? e.kind : ('unavailable' as const) } }
     } finally { clearTimeout(timer) }
   }))
-  return { offers: dedupe(results.flatMap((r) => r.offers)), reports: results.map((r) => r.report) }
+  // Once real offers exist, an invented price beside them could only mislead
+  const real = results.some((r) => r.offers.some((o) => o.source.dataType !== 'demo')), kept = results.map((r) => ({ ...r, offers: r.offers.filter((o) => !real || o.source.dataType !== 'demo') }))
+  return { offers: dedupe(kept.flatMap((r) => r.offers)), reports: kept.filter((r) => !real || r.offers.length || !r.report.ok).map((r) => r.report) }
 }
 
 /** Open services count as connected only after a real successful answer in this session. */
@@ -38,8 +41,11 @@ function observed(provider: string): Pick<ProviderInfo, 'status' | 'detail' | 'l
 export function registry(env = process.env): ProviderInfo[] {
   const ai = aiStatus(env)
   const duffelSeen = observed('Duffel'), viatorSeen = observed('Viator'), eventsSeen = observed('Ticketmaster')
+  const open = (name: string) => ({ ...(realPrices(env) ? observed(name) : { status: 'not-configured' as const, detail: 'Off. Set ATLAS_REAL_PRICES=on in .env to use it. No account needed.' }), auth: 'None', limits: 'Personal, non-commercial use. Ask before going online', freshness: 'Live', caching: 'Five minutes', env: 'ATLAS_REAL_PRICES' })
   return [
     { id: 'demo', name: 'ATLAS Demo', kind: 'Flights and stays', status: 'demo', detail: 'Synthetic, repeatable offers. Never real inventory.', coverage: `${cities.length} cities`, auth: 'None', limits: 'None', freshness: 'Generated on request', attribution: 'None', caching: 'Allowed', docs: 'docs/PROVIDER_STATUS.md' },
+    { id: 'kiwi', name: 'Kiwi.com', kind: 'Flights', ...open('Kiwi.com'), coverage: 'Worldwide, low-cost airlines included', attribution: 'Kiwi.com', docs: 'https://www.kiwi.com/en/pages/mcp/' },
+    { id: 'trivago', name: 'trivago', kind: 'Stays', ...open('trivago'), coverage: 'Worldwide, compares booking sites', attribution: 'trivago', docs: 'https://mcp.trivago.com/docs' },
     { id: 'duffel', name: 'Duffel', kind: 'Flights', ...(env.DUFFEL_ACCESS_TOKEN ? { ...duffelSeen, detail: duffelSeen.status === 'not-configured' ? 'Token present. Not contacted yet in this session.' : duffelSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a token to search.' }), coverage: 'Airlines Duffel sells', auth: 'Access token, self-service', limits: '60 requests per minute', freshness: 'Offers expire within about 30 minutes', attribution: 'None', caching: 'Not cached here', docs: 'https://duffel.com/docs/api', env: 'DUFFEL_ACCESS_TOKEN' },
     { id: 'viator', name: 'Viator', kind: 'Tours and activities with ratings', ...(env.VIATOR_API_KEY ? { ...viatorSeen, detail: viatorSeen.status === 'not-configured' ? 'Key present. Not contacted yet in this session.' : viatorSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a free affiliate key to see rated tours in every city.' }), coverage: 'Worldwide', auth: 'Affiliate key, free and immediate', limits: 'Set by Viator', freshness: 'Hourly', attribution: 'Viator', caching: 'One hour', docs: 'https://partnerresources.viator.com/travel-commerce/affiliate/', env: 'VIATOR_API_KEY' },
     { id: 'ticketmaster', name: 'Ticketmaster', kind: 'Events', ...(env.TICKETMASTER_API_KEY ? { ...eventsSeen, detail: eventsSeen.status === 'not-configured' ? 'Key present. Not contacted yet in this session.' : eventsSeen.detail } : { status: 'not-configured' as const, detail: 'Adapter ready. Add a free key to see concerts, sport and theatre on your dates.' }), coverage: 'North America, Europe, Mexico, Australia, New Zealand and more', auth: 'API key, free and self-service', limits: '5,000 calls a day, 5 per second', freshness: 'Hourly', attribution: 'Ticketmaster', caching: 'One hour', docs: 'https://developer.ticketmaster.com', env: 'TICKETMASTER_API_KEY' },

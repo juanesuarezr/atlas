@@ -13,7 +13,7 @@ import { Travel } from './panels/Travel.tsx'
 import { Preview } from './Preview.tsx'
 import { Ribbon } from './Ribbon.tsx'
 import { browse, open, redo, refreshRates, refreshStatus, say, set, undo, useAtlas, useTrip } from './store.ts'
-import { cls, CurrencyOptions, Icon, Mark } from './ui.tsx'
+import { cls, CurrencyOptions, Icon, Mark, priceNote } from './ui.tsx'
 import { theWorld, tripPoints, WorldView } from './world/View.tsx'
 
 const MODE: Record<AppMode, string> = { explore: 'Explore', plan: 'Plan', compare: 'Compare', budget: 'Budget', travel: 'Travel' }
@@ -53,7 +53,7 @@ export function App() {
       <nav aria-label={t('Modes')}>{MODES.map((m) => <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} className={cls(m !== 'explore' && !trip && !last && 'off')} onClick={() => go(m)}>{t(MODE[m])}</button>)}</nav>
       <div className="right">
         <label className="money"><span className="sr">{t('Currency')}</span><select value={s.currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions short /></select></label>
-        <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Prices are synthetic unless marked Live')}>{t('Demonstration prices')}</button>
+        <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Prices are synthetic unless marked Live')}>{priceNote(s.mode === 'explore' ? null : trip)}</button>
         <Icon label={t('Undo')} disabled={!s.past.length} onClick={undo}><Undo2 size={17} /></Icon><Icon label={t('Redo')} disabled={!s.future.length} onClick={redo}><Redo2 size={17} /></Icon>
         <Icon label={t('Your trips')} onClick={() => setTrips(true)}><FolderOpen size={17} /></Icon><Icon label={t('Settings and connections')} onClick={() => set({ settings: true })}><Gear size={17} /></Icon>
         {trip && trip.stops.length > 0 && <button type="button" className="btn primary preview-btn" onClick={() => set({ preview: true })}><Play size={14} aria-hidden /> {t('Preview my trip')}</button>}

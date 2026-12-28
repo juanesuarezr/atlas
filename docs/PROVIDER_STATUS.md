@@ -14,6 +14,19 @@ Checked on 27 December 2026. The same list, with live state, is in the app under
 | [Wikivoyage](https://en.wikivoyage.org) | Activities, operators, food and stays in each city page | Bundled, one file per city | CC BY-SA 4.0 |
 | ATLAS Demo | Synthetic flights and stays | Always on | Never real inventory |
 
+## Real prices, off until you turn them on
+
+Set `ATLAS_REAL_PRICES=on` in `.env`. No account or key. Both are the companies' own public servers for AI tools, not scraping.
+
+| Provider | What it gives | State |
+| --- | --- | --- |
+| [Kiwi.com](https://www.kiwi.com/en/pages/mcp/) (flights) | Up to 30 offers per direction with flight numbers, times, bags and a link to buy | Tested for real on 27 December 2026: one-way, return and open-jaw trips from Bogotá to Madrid, Rome, Tokyo, Mexico City, Cartagena and Lima |
+| [trivago](https://mcp.trivago.com/docs) (stays) | About 25 hotels per search with the cheapest deal, stars, guest rating and a link | Tested for real on 27 December 2026: Madrid, Tokyo, Cartagena |
+
+**Before a copy goes online, ask both for permission.** [Kiwi.com's terms](https://www.kiwi.com/en/pages/content/terms) exclude commercial use and placing its content in another website without written authorisation, and [trivago's](https://www.trivago.com/en-US/st/terms-of-service) allow personal, non-commercial use. Neither publishes limits for these servers.
+
+Kiwi.com does not say which connections are protected, so ATLAS marks every change of airline as a self-transfer.
+
 ## Ready, needs your key
 
 | Provider | Variable | State |
@@ -55,4 +68,4 @@ Toll prices and charger availability are not connected. ATLAS says so where it m
 5. Test failure, rate limit, partial data and expiry, as in `tests/unit/providers.test.ts`.
 6. Read its caching, attribution and redistribution terms first.
 
-Live stays: the `StayProvider` interface and the normalized `StayOffer` exist, and only the demonstration provider implements them. A live one also needs an API route like `/api/flights`, because the Stays panel reads the demonstration offers directly today.
+Live stays come through `GET /api/stays` (`trivago()` in `src/server/real.ts`). When it has nothing, the Stays panel shows the demonstration places.

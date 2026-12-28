@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { gateway, airports, city, findCity, groundLeg, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
+import { gateway, airports, airportTz, city, findCity, groundLeg, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
 import { greatCircle, type LngLat } from '../../domain/geo.ts'
 import { explore } from '../../domain/planner.ts'
 import { demoStays } from '../../domain/providers.ts'
@@ -24,6 +24,8 @@ export function useLayers() {
 
 const SUN: [number, number, number] = [1, 0.7, 0.33], SEA: [number, number, number] = [0.42, 0.76, 0.87]
 export const SCENARIO: { hex: string; rgb: [number, number, number] }[] = [{ hex: '#ffb454', rgb: SUN }, { hex: '#6cc3dd', rgb: SEA }, { hex: '#94c78e', rgb: [0.58, 0.78, 0.56] }, { hex: '#ff8f73', rgb: [1, 0.56, 0.45] }, { hex: '#e9e4d3', rgb: [0.91, 0.89, 0.83] }]
+/** The hotels the Stays panel is showing: real ones when they answered, demonstration ones otherwise. */
+const staysOf = (st: Trip['stops'][number]) => { const h = useAtlas.getState().hotels; return h?.stopId === st.id ? h.list : demoStays(city(st.cityId)) }
 export const trackKey = (a: string, b: string, mode: string) => `${a}>${b}:${mode}`
 export const roadKey = (a: string, b: string) => `${a}>${b}`
 
@@ -84,7 +86,7 @@ export function WorldView() {
   const group = useMemo(() => (trip ? Object.values(s.trips).filter((x) => x.groupId === trip.groupId) : []), [trip, s.trips])
 
   const scene = useMemo((): Scene => {
-    const out: Scene = { arcs: [], ground: [], cities: [], stays: [], items: [], places: [], food: [], airports: Object.entries(airports).map(([code, a]) => ({ at: at(a), props: { code } })) }
+    const out: Scene = { arcs: [], ground: [], cities: [], stays: [], items: [], places: [], food: [], airports: Object.entries(airports).filter(([code]) => airportTz(code)).map(([code, a]) => ({ at: at(a), props: { code } })) }
     const dot = (id: string, props: Record<string, unknown>): Feature => { const c = city(id); return { at: at(c), props: { id, name: c.name, sub: '', size: 5, color: '#f1eee2', alpha: 1, order: 1, ...props } } }
     if (s.mode === 'explore') {
       const origin = s.request?.originId ?? s.exploring?.originId
@@ -115,7 +117,7 @@ export function WorldView() {
     for (const x of list) x.stops.forEach((st, i) => { if (seen.has(st.cityId)) return; seen.add(st.cityId); out.cities.push(dot(st.cityId, { sub: s.mode === 'compare' ? '' : t('{n} nights', { n: st.nights }), color: x.id === trip.id ? COLORS.sun : SCENARIO[list.indexOf(x)].hex, size: st.id === s.stopId ? 8 : 6, order: i + 1 })) })
     for (const st of trip.stops) {
       const on = st.id === s.stopId
-      if (on && s.panel === 'stay') demoStays(city(st.cityId)).forEach((o, i) => out.stays.push({ at: at(o), props: { id: o.id, label: about(o.nightly), selected: o.id === (s.focusPlace ?? st.stay?.id) || o.id === st.stay?.id, order: i } }))
+      if (on && s.panel === 'stay') staysOf(st).forEach((o, i) => out.stays.push({ at: at(o), props: { id: o.id, label: about(o.nightly), selected: o.id === (s.focusPlace ?? st.stay?.id) || o.id === st.stay?.id, order: i } }))
       else if (st.stay) out.stays.push({ at: at(st.stay), props: { id: st.stay.id, label: st.stay.name, selected: true, order: 0 } })
       const used = new Set(trip.items.map((i) => i.placeId))
       if (on) dayItems(trip, st.id, s.day).forEach((i, n) => { if (i.lat !== undefined && i.lon !== undefined) out.items.push({ at: [i.lon, i.lat], props: { id: i.id, n: String(n + 1), name: i.title, active: i.id === s.focusPlace } }) })
@@ -123,7 +125,7 @@ export function WorldView() {
       for (const r of restaurants) if (r.cityId === st.cityId && !used.has(r.id)) out.food.push({ at: at(r), props: { id: r.id, name: r.name } })
     }
     return out
-  }, [s.mode, s.visiting, s.request, s.exploring, s.hovered, s.panel, s.offers, s.highlight, s.stopId, s.day, s.focusPlace, s.roads, s.tracks, s.layers.alternatives, candidates, trip, group, show, s.lang, s.named]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.mode, s.visiting, s.request, s.exploring, s.hovered, s.panel, s.offers, s.hotels, s.highlight, s.stopId, s.day, s.focusPlace, s.roads, s.tracks, s.layers.alternatives, candidates, trip, group, show, s.lang, s.named]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void world?.show(scene) }, [scene, quality])
   useEffect(() => { void world?.setLayers(s.layers) }, [s.layers, quality])
@@ -150,9 +152,9 @@ export function WorldView() {
   useEffect(() => {
     const st = trip?.stops.find((x) => x.id === s.stopId)
     if (!world || !trip || !st || s.preview || (s.mode !== 'plan' && s.mode !== 'travel')) return
-    const pts = s.panel === 'stay' ? demoStays(city(st.cityId)).map(at) : dayItems(trip, st.id, s.day).flatMap((i): LngLat[] => (i.lat !== undefined && i.lon !== undefined ? [[i.lon, i.lat]] : []))
+    const pts = s.panel === 'stay' ? staysOf(st).map(at) : dayItems(trip, st.id, s.day).flatMap((i): LngLat[] => (i.lat !== undefined && i.lon !== undefined ? [[i.lon, i.lat]] : []))
     if (pts.length > 1) world.fit([...pts, ...(st.stay ? [at(st.stay)] : [])], 2000); else world.go({ center: at(city(st.cityId)), zoom: 11.5, pitch: 40 })
-  }, [s.stopId, s.day, s.panel, s.mode, s.preview]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.stopId, s.day, s.panel, s.mode, s.preview, s.hotels]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="world">

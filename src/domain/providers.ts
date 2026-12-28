@@ -3,7 +3,7 @@ import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
 import { addDays, diffDays, local, weekday, zonedToUtc } from './time.ts'
 import { Cabin, type City, type FlightOffer, type FlightSlice, type Segment, type Source, type StayOffer } from './types.ts'
-import { airportTz, airports, places, restaurants } from './world.ts'
+import { airportTz, airports, arriveZone, departZone, places, restaurants } from './world.ts'
 
 export const FlightSearch = z.object({
   slices: z.array(z.object({ from: z.string().regex(/^[A-Z]{3}$/), to: z.string().regex(/^[A-Z]{3}$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).min(1).max(6),
@@ -159,12 +159,11 @@ export function bestScore(o: FlightOffer, party: number): number {
   return o.price.amount / 100 + party * ((totalMinutes(o) / 60) * 18 + connections(o) * 45 + (o.selfTransfer ? 120 : 0) + (o.bags === 0 ? 35 : 0))
 }
 export function rank(offers: FlightOffer[], by: Ranking, party: number): FlightOffer[] {
-  const localMin = (iso: string, code: string) => { const tz = airportTz(code); return tz ? local(iso, tz).minutes : 720 }
   // Civilised hours: as close as possible to leaving at 10:00 or landing at 15:00
   const f: Record<Ranking, (o: FlightOffer) => number> = {
     best: (o) => bestScore(o, party), cheapest: (o) => o.price.amount, fastest: totalMinutes, fewest: (o) => connections(o) * 1e5 + totalMinutes(o),
-    departure: (o) => o.slices.reduce((s, x) => s + Math.abs(localMin(x.segments[0].depart, x.segments[0].from) - 600), 0),
-    arrival: (o) => o.slices.reduce((s, x) => s + Math.abs(localMin(x.segments.at(-1)!.arrive, x.segments.at(-1)!.to) - 900), 0),
+    departure: (o) => o.slices.reduce((s, x) => s + Math.abs(local(x.segments[0].depart, departZone(x.segments[0])).minutes - 600), 0),
+    arrival: (o) => o.slices.reduce((s, x) => s + Math.abs(local(x.segments.at(-1)!.arrive, arriveZone(x.segments.at(-1)!)).minutes - 900), 0),
   }
   return offers.toSorted((a, b) => f[by](a) - f[by](b))
 }
@@ -197,6 +196,6 @@ export const demoStayProvider: StayProvider = { name: 'ATLAS Demo', search: asyn
 
 export const flightDates = (o: FlightOffer) => o.slices.map((s) => {
   const a = s.segments[0], b = s.segments.at(-1)!
-  const da = local(a.depart, airportTz(a.from) ?? 'UTC'), db = local(b.arrive, airportTz(b.to) ?? 'UTC')
+  const da = local(a.depart, departZone(a)), db = local(b.arrive, arriveZone(b))
   return { from: a.from, to: b.to, depart: da, arrive: db, nights: diffDays(da.date, db.date) }
 })

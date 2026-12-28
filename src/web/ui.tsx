@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { convert, digits, format, rounded } from '../domain/money.ts'
-import type { DataType, Money, Msg, Source } from '../domain/types.ts'
+import type { DataType, Money, Msg, Source, Trip } from '../domain/types.ts'
 import { date, getLang, moneyLocale, msg, t } from './i18n.ts'
 import { useAtlas, useTrip } from './store.ts'
 
@@ -17,6 +17,12 @@ const TAG: Record<DataType | 'user', [string, string]> = { live: ['Live', 'Answe
 export const Tag = ({ type }: { type: DataType | 'user' }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
 export function SourceNote({ source }: { source: Source }) {
   return <p className="source"><Tag type={source.dataType} /> {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.provider}</a> : source.provider}, {new Date(source.retrievedAt).toLocaleString(getLang() === 'es' ? 'es-CO' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}{source.attribution ? `. ${t(source.attribution)}` : ''}</p>
+}
+
+/** What to call the flight and hotel prices of a trip, all together. */
+export function priceNote(trip: Trip | null): string {
+  const kinds = trip ? [trip.flight, ...trip.stops.map((s) => s.stay)].flatMap((x) => (x ? [x.source.dataType === 'demo'] : [])) : []
+  return !kinds.length || kinds.every(Boolean) ? t('Demonstration prices') : kinds.some(Boolean) ? t('Some demonstration prices') : t('Real flight and hotel prices')
 }
 
 /** Money in the currency the traveller chose to see. When no rate exists the original amount is shown instead of a wrong one. */

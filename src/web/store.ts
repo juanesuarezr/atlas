@@ -8,7 +8,7 @@ import { demoFlights } from '../domain/providers.ts'
 import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
-import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source } from '../domain/types.ts'
+import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source, type StayOffer } from '../domain/types.ts'
 import { bundledRates, cities, city } from '../domain/world.ts'
 import type { AgentEvent } from '../server/agent.ts'
 import type { ProviderReport } from '../server/registry.ts'
@@ -57,14 +57,14 @@ export type State = {
   trips: Record<string, Trip>; versions: Record<string, Version[]>; activeId: string | null; past: Trip[]; future: Trip[]
   mode: AppMode; panel: Panel; stopId: string | null; kept: string | null; day: number; focusPlace: string | null; highlight: string | null
   request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
-  rates: Rates; status: Status | null; offline: boolean; offers: Offers | null
+  rates: Rates; status: Status | null; offline: boolean; offers: Offers | null; hotels: { stopId: string; list: StayOffer[] } | null
   proposal: { trip: Trip; changes: Msg[]; isNew: boolean } | null; chat: ChatLine[]; thinking: boolean
   lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
-  kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, proposal: null, chat: [], thinking: false,
+  kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, hotels: null, proposal: null, chat: [], thinking: false,
   lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, roads: {}, tracks: {}, undocked: false, saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))

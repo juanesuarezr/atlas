@@ -38,7 +38,7 @@ If a port is taken the next free one is used and printed. To add keys, `cp .env.
 
 ## Where data goes
 
-Trips and attached files live in this browser. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos (and Tripadvisor's image server, only with a Viator key). The local API sends coordinates to Valhalla (routes), Open-Meteo (weather), Transitous (timetables) and Overpass (places along a road), nothing to Frankfurter but a request for rates, search terms to Duffel, Viator or Ticketmaster if you add their keys, and your trip and message to an AI provider if you configure one.
+Trips and attached files live in this browser. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos (and Tripadvisor's image server, only with a Viator key). The local API sends coordinates to Valhalla (routes), Open-Meteo (weather), Transitous (timetables) and Overpass (places along a road), nothing to Frankfurter but a request for rates, route, dates and number of travellers to Kiwi.com and trivago if you turn on `ATLAS_REAL_PRICES`, search terms to Duffel, Viator or Ticketmaster if you add their keys, and your trip and message to an AI provider if you configure one.
 
 ## Screens
 

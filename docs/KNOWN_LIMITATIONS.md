@@ -2,14 +2,18 @@
 
 ## Prices and availability
 
-- Without a Duffel token every flight price is synthetic. Every accommodation price is synthetic in all cases.
+- With `ATLAS_REAL_PRICES` off and no Duffel token, every flight and accommodation price is synthetic.
+- A new trip always starts with a demonstration flight and stays. Pick real ones in Flights and Stays. Changing dates, travellers or cities puts a demonstration flight back, because the real one was for the old dates.
+- A real hotel keeps the price it had when it was picked, also after changing dates. Pick it again to update it.
+- Hotels are priced as rooms for one or two people. A family may pay less in one larger room.
+- The AI agent sees real flights but only demonstration stays.
 - Intercity fares and times, daily food and local transport costs are estimates written for ATLAS, not quotes.
 - The optimizer chooses among those same demonstration and estimated options. Its answer is exact for them, not for the real market. With live flights, alternatives still use demonstration fares.
 - Bag fees, tolls and vignettes are listed as unknown and left out of the total.
 
 ## Not implemented
 
-- Live accommodation, bookings and payments. Stays and tours open on the site that sells them.
+- Bookings and payments. Flights, stays and tours open on the site that sells them.
 - Ratings from Google, for licence reasons (see [provider status](PROVIDER_STATUS.md)). Ratings and prices of tours need a Viator key, events need a Ticketmaster key.
 - Toll prices, charger availability, table availability and neighbourhood scores.
 - Visa, passport, health and insurance rules. ATLAS links to official pages. Some of those sites refuse automated checks, so open them before relying on a link.

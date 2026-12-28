@@ -5,7 +5,7 @@ import placesJson from '../../data/places.json' with { type: 'json' }
 import ratesJson from '../../data/rates.json' with { type: 'json' }
 import restaurantsJson from '../../data/restaurants.json' with { type: 'json' }
 import { distanceKm, type LngLat } from './geo.ts'
-import type { Airport, City, Place, Rates, Restaurant } from './types.ts'
+import type { Airport, City, Place, Rates, Restaurant, Segment } from './types.ts'
 
 export const cities = citiesJson as City[]
 export const airports = airportsJson as Record<string, Airport>
@@ -29,6 +29,9 @@ const HUB_TZ: Record<string, string> = { PTY: 'America/Panama', DFW: 'America/Ch
 const tzByAirport = new Map(cities.flatMap((c) => c.airports.map((a) => [a, c.tz] as const)))
 /** null when the airport is outside the bundled dataset (possible with live offers). */
 export const airportTz = (code: string) => tzByAirport.get(code) ?? HUB_TZ[code] ?? null
+/** The zone to show a flight time in: the airport's own, or the offset that came with the offer. */
+export const departZone = (g: Segment) => airportTz(g.from) ?? g.fromTz ?? 'UTC'
+export const arriveZone = (g: Segment) => airportTz(g.to) ?? g.toTz ?? 'UTC'
 
 /** The airport serving a city: its own first airport, or the nearest city airport on the same landmass. */
 export function gateway(c: City): { code: string; km: number } {

@@ -23,12 +23,14 @@ export type Source = z.infer<typeof Source>
 export const Cabin = z.enum(['economy', 'premium', 'business', 'first'])
 export type Cabin = z.infer<typeof Cabin>
 
+const offset = z.string().regex(/^[+-]\d{2}:\d{2}$/).optional()
+/** fromTz and toTz are set only for airports whose zone ATLAS does not bundle. */
 export const Segment = z.object({
   from: z.string().length(3), to: z.string().length(3), carrier: z.string().max(80), operating: z.string().max(80).optional(), number: z.string().max(12).optional(),
-  depart: z.string().max(40), arrive: z.string().max(40),
+  depart: z.string().max(40), arrive: z.string().max(40), fromTz: offset, toTz: offset,
 })
 export type Segment = z.infer<typeof Segment>
-export const FlightSlice = z.object({ segments: z.array(Segment).min(1).max(6), minutes: z.number().int().positive() })
+export const FlightSlice = z.object({ segments: z.array(Segment).min(1).max(6), minutes: z.number().int().positive(), bookingUrl: httpUrl.optional() })
 export type FlightSlice = z.infer<typeof FlightSlice>
 export const FlightOffer = z.object({
   id, slices: z.array(FlightSlice).min(1).max(8), price: Money, cabin: Cabin,
@@ -39,7 +41,7 @@ export type FlightOffer = z.infer<typeof FlightOffer>
 export const StayKind = z.enum(['hostel', 'guesthouse', 'apartment', 'hotel', 'boutique', 'resort'])
 export const StayOffer = z.object({
   id, cityId: id, name: z.string().max(120), kind: StayKind, lat, lon, near: z.string().max(120).optional(),
-  nightly: Money, capacity: z.number().int().positive(), comfort: z.number().int().min(1).max(5),
+  nightly: Money, capacity: z.number().int().positive(), comfort: z.number().int().min(1).max(5), rating: z.number().min(0).max(10).optional(), reviews: z.number().int().optional(),
   mandatoryFees: Money.nullable(), // per room per night. null = unknown, zero = known to be zero
   privateRoom: z.boolean(), privateBath: z.boolean(), breakfast: z.boolean(), kitchen: z.boolean(), wifi: z.boolean(), stepFree: z.boolean(), freeCancellation: z.boolean(),
   bookingUrl: httpUrl.optional(), source: Source,

@@ -17,6 +17,7 @@ import { along, AlongQuery } from './along.ts'
 import { events } from './events.ts'
 import { departures, TransitQuery } from './transit.ts'
 import { tours } from './viator.ts'
+import { realPrices, trivago } from './real.ts'
 import { flightProviders, registry, searchFlights } from './registry.ts'
 
 const AgentBody = z.object({ message: z.string().min(1).max(2000), history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(20), trip: Trip.nullable(), saved: z.array(Trip).max(12), view: z.string().max(20), language: z.enum(['en', 'es']) })
@@ -58,6 +59,11 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
     const q = z.object({ city: z.string().max(40), currency: z.string().regex(/^[A-Z]{3}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), key = process.env.VIATOR_API_KEY
     if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
     return c.json({ connected: !!key, tours: key ? await tours({ ...q, place: `${place.name}, ${countryName(place.cc)}` }, key) : [] })
+  })
+  app.get('/api/stays', async (c) => {
+    const q = z.object({ city: z.string().max(40), from: z.iso.date(), nights: z.coerce.number().int().min(1).max(120), guests: z.coerce.number().int().min(1).max(12), market: z.string().regex(/^[A-Z]{2}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), connected = realPrices()
+    if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
+    return c.json({ connected, stays: connected ? await trivago({ ...q, city: place }) : [] })
   })
   app.get('/api/events', async (c) => {
     const day = z.iso.date(), q = z.object({ city: z.string().max(40), from: day, to: day }).parse(c.req.query()), place = findCity(q.city), key = process.env.TICKETMASTER_API_KEY

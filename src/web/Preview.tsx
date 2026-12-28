@@ -5,7 +5,7 @@ import { along, distanceKm, greatCircle, type LngLat } from '../domain/geo.ts'
 import { addDays, clock, diffDays, local, span } from '../domain/time.ts'
 import { dayItems, stopSchedule } from '../domain/trip.ts'
 import type { Trip } from '../domain/types.ts'
-import { airports, airportTz, city, placeById } from '../domain/world.ts'
+import { airports, arriveZone, city, departZone, placeById } from '../domain/world.ts'
 import { date, t, time } from './i18n.ts'
 import { api, say, set, useAtlas } from './store.ts'
 import { cls, download, Icon, useMoney } from './ui.tsx'
@@ -19,7 +19,7 @@ function scenes(trip: Trip, money: (n: { amount: number; currency: string }) => 
   const fly = (i: number, stop: number) => trip.flight?.slices[i]?.segments.forEach((g, k) => {
     const a = airports[g.from], b = airports[g.to]
     if (!a || !b) return
-    const za = airportTz(g.from) ?? 'UTC', zb = airportTz(g.to) ?? 'UTC'
+    const za = departZone(g), zb = arriveZone(g)
     out.push({ key: `f${i}${k}`, stop, title: `${g.from} → ${g.to}`, sub: t('Schematic route, {km} km', { km: Math.round(distanceKm(a, b)).toLocaleString('en') }), facts: [`${date(local(g.depart, za).date)}, ${time(g.depart, za)} → ${time(g.arrive, zb)} ${t('local time')}`, span((Date.parse(g.arrive) - Date.parse(g.depart)) / 6e4), g.carrier], move: 'path', path: greatCircle(a, b), hold: 300 })
   })
   out.push({ key: 'home', stop: -1, title: home.name, sub: t('Your journey starts here'), facts: [date(trip.start, 'long')], move: 'fly', at: pt(home), zoom: 9.5, hold: 1500 })

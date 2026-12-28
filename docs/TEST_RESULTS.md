@@ -6,7 +6,7 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 | --- | --- | --- |
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
-| Unit and integration | `npm test` | 131 of 131 passed, 8 files |
+| Unit and integration | `npm test` | 138 of 138 passed, 9 files |
 | Browser | `npm run e2e` | 23 of 23 passed, 1.4 minutes |
 | Production build | `npm run build` | Succeeds |
 | Known vulnerabilities | `npm audit --omit=dev` | 0 |
@@ -18,7 +18,7 @@ Run on 27 December 2026, on an Apple M5 with 16 GB, macOS, Node 26.7 and Playwri
 - **Financial**: conversion, rounding, shared, per-person and per-night costs, fees, duplicates, totals, limits.
 - **Scheduling**: zones, daylight saving, overnight flights, buffers, opening hours, conflicts, locks.
 - **Optimization**: answers compared with an independent brute-force search on real trips, impossible budgets with fixes that work, locks, ordering.
-- **Providers**: rejected keys, timeouts, rate limits, partial and unreadable answers, expiry, duplicates, missing fields, matrix splitting. Duffel uses simulated responses.
+- **Providers**: rejected keys, timeouts, rate limits, partial and unreadable answers, expiry, duplicates, missing fields, matrix splitting. Duffel, Kiwi.com and trivago use simulated responses.
 - **Agent**: schemas, refused actions, hidden instructions in data, locks, budget figures, approval, model failure, step limit. Uses a scripted model.
 - **Browser**: the 17-step journey in `tests/e2e/journey.spec.ts` (open, explore, create, flights, stays, destinations, itinerary, edits with undo, conflict, optimize, compare, budget, preview, save, reload, restore, export and import), a second trip around Europe, approval, locked flight, API down, failing provider, failing route, missing keys, no WebGL, damaged data, offline reload, keyboard only, Spanish, and every screen at 390 px and 820 px.
 - **Travel market**: display currency by country, whole route from the marketplace to a saved plan, ready routes, recommended transport, timetable answers (simulated), events and tours (simulated), booking files, header never covered.
@@ -37,6 +37,8 @@ Every browser test also fails on an uncaught error or an unexpected console erro
 - Real departures from Transitous between Madrid and Barcelona, and lines inside a city.
 
 - Duffel with a test token: five searches and one refreshed offer.
+
+- Real flights from Kiwi.com and hotels from trivago through the app, in Spanish: a Bogotá, Madrid and Rome trip with a real flight and two real hotels, and the hotels of Cartagena. Flights took 1 to 6 seconds, hotels 1 to 9. One link of each site was opened.
 
 Not run: Duffel with a live token, Viator, Ticketmaster, Anthropic, OpenAI or Google with real keys. Safari, Firefox, physical phones.
 

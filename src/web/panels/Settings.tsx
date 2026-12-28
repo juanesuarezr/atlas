@@ -11,7 +11,7 @@ import type { Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { date, msg, num, t, type Lang } from '../i18n.ts'
 import { add, duplicate, open, refreshStatus, remove, say, set, speak, useAtlas, useTrip } from '../store.ts'
-import { Button, cls, CurrencyOptions, Dialog, download, Tabs, Text, useMoney } from '../ui.tsx'
+import { Button, cls, CurrencyOptions, Dialog, download, priceNote, Tabs, Text, useMoney } from '../ui.tsx'
 
 const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Demonstration provider', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
 export function Settings() {
@@ -65,5 +65,5 @@ export function LayerPanel() {
 /** Only visible on paper: the whole itinerary, day by day. */
 export function Printable({ trip }: { trip: Trip }) {
   const { show } = useMoney(), rates = useAtlas((s) => s.rates)
-  return <article className="print" aria-hidden="true"><h1>{trip.name}</h1><p>{date(trip.start, 'long')}. {t('{x} estimated in total', { x: show(budget(trip, rates).total) })}. {t('Demonstration prices')}.</p>{days(trip).map((d) => { const s = trip.stops.find((x) => x.id === d.stopId); return <section key={d.n}><h2>{t('Day {n}', { n: d.n })}, {date(d.date)}{s && `, ${city(s.cityId).name}`}</h2><ul>{d.entries.map((e) => <li key={e.id}><b>{clock(e.start)}</b> <Text m={e.label} />{e.item?.notes && `. ${e.item.notes}`}</li>)}</ul></section> })}</article>
+  return <article className="print" aria-hidden="true"><h1>{trip.name}</h1><p>{date(trip.start, 'long')}. {t('{x} estimated in total', { x: show(budget(trip, rates).total) })}. {priceNote(trip)}.</p>{days(trip).map((d) => { const s = trip.stops.find((x) => x.id === d.stopId); return <section key={d.n}><h2>{t('Day {n}', { n: d.n })}, {date(d.date)}{s && `, ${city(s.cityId).name}`}</h2><ul>{d.entries.map((e) => <li key={e.id}><b>{clock(e.start)}</b> <Text m={e.label} />{e.item?.notes && `. ${e.item.notes}`}</li>)}</ul></section> })}</article>
 }
