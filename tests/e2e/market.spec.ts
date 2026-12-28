@@ -1,4 +1,4 @@
-import { button, expect, mode, saved, tab, test } from './base.ts'
+import { button, expect, japan, mode, saved, tab, test } from './base.ts'
 
 test('the header is never covered, and prices follow the country of the visitor', async ({ page, browser }) => {
   await page.goto('/'); await mode(page, 'Explore')
@@ -50,4 +50,11 @@ test('a booking file stays with the activity in this browser', async ({ page }) 
   await page.locator('.files input[type=file]').setInputFiles({ name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') })
   await expect(page.getByRole('alert')).toContainText('PDF or an image')
   await saved(page); await page.reload(); await tab(page, 'Prepare'); await expect(page.getByRole('button', { name: 'hotel.pdf', exact: true })).toBeVisible()
+})
+
+test('the sections explain themselves without a trip, and lead back to the last one', async ({ page }) => {
+  await page.goto('/'); await mode(page, 'Budget'); await expect(page.locator('.notice')).toContainText('You have no trip yet')
+  await japan(page); await button(page, 'Your trips').click(); await button(page, 'Start a new trip').click()
+  await mode(page, 'Budget'); await expect(page.locator('.total')).toBeVisible()
+  await mode(page, 'Plan'); await expect(page.locator('.stops .stop')).toHaveCount(3)
 })

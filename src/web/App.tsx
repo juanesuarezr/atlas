@@ -11,7 +11,7 @@ import { LayerPanel, Printable, Settings, Trips } from './panels/Settings.tsx'
 import { Travel } from './panels/Travel.tsx'
 import { Preview } from './Preview.tsx'
 import { Ribbon } from './Ribbon.tsx'
-import { browse, redo, refreshRates, refreshStatus, set, undo, useAtlas, useTrip } from './store.ts'
+import { browse, open, redo, refreshRates, refreshStatus, say, set, undo, useAtlas, useTrip } from './store.ts'
 import { cls, CurrencyOptions, Icon, Mark } from './ui.tsx'
 import { theWorld, tripPoints, WorldView } from './world/View.tsx'
 
@@ -22,6 +22,15 @@ export function App() {
   const [layersOpen, setLayers] = useState(false), [tripsOpen, setTrips] = useState(false), [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half'), panel = useRef<HTMLElement>(null)
   const welcome = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting, showPanel = !welcome && !s.preview && (s.mode === 'explore' || !!trip)
   useEffect(() => { void refreshStatus(); void refreshRates() }, [])
+  // Without an open trip, the sections lead back to the last one saved in this browser
+  const last = Object.values(s.trips).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+  const go = (m: AppMode) => {
+    if (m === 'explore') browse()
+    else if (trip) set({ mode: m, stopId: m !== 'plan' ? null : s.stopId ?? (s.panel === 'day' || s.panel === 'stay' ? trip.stops[0]?.id ?? null : null) })
+    else if (last) { open(last.id); set({ mode: m }) }
+    else { browse(); say('You have no trip yet. Choose a city or a ready route, then press Build this trip.') }
+    setSheet('half')
+  }
   const page = s.panel === 'overview' ? null : s.stopId
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [s.mode, s.panel, page, s.activeId, s.visiting])
   useEffect(() => { if (s.notice) { const id = setTimeout(() => set({ notice: null }), 7000); return () => clearTimeout(id) } }, [s.notice])
@@ -40,7 +49,7 @@ export function App() {
     <WorldView />
     <header className="top">
       <button type="button" className="brand" aria-label={t('ATLAS, start')} onClick={() => set({ mode: 'explore', request: null, exploring: null, visiting: null, stopId: null })}><Mark /><span>ATLAS</span></button>
-      <nav aria-label={t('Modes')}>{MODES.map((m) => <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} disabled={m !== 'explore' && !trip} title={m !== 'explore' && !trip ? t('Build a trip first') : undefined} onClick={() => { if (m === 'explore') browse(); else set({ mode: m, stopId: m !== 'plan' ? null : s.stopId ?? (s.panel === 'day' || s.panel === 'stay' ? trip?.stops[0]?.id ?? null : null) }); setSheet('half') }}>{t(MODE[m])}</button>)}</nav>
+      <nav aria-label={t('Modes')}>{MODES.map((m) => <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} className={cls(m !== 'explore' && !trip && !last && 'off')} onClick={() => go(m)}>{t(MODE[m])}</button>)}</nav>
       <div className="right">
         <label className="money"><span className="sr">{t('Currency')}</span><select value={s.currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions short /></select></label>
         <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Prices are synthetic unless marked Live')}>{t('Demonstration prices')}</button>

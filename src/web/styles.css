@@ -38,6 +38,7 @@ small { font-size: 12.5px; color: var(--muted) }
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 500; letter-spacing: .3em; font-size: 15px }
 .mark { fill: none; stroke: var(--text); stroke-width: 2.8; stroke-linecap: round } .mark ellipse { stroke: var(--sun) } .mark circle { fill: var(--sun); stroke: none }
 .top nav { display: flex; gap: 2px; margin-left: 10px }
+.top nav .off { color: #75827f }
 .top nav { align-self: stretch } .top nav button { padding: 0 12px; color: var(--muted); position: relative; transition: color .15s } .top nav button:hover:not(:disabled) { color: var(--text) }
 .top nav button[aria-current] { color: var(--text) } .top nav button[aria-current]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--sun) }
 .top .right { margin-left: auto; display: flex; align-items: center; gap: 4px }
