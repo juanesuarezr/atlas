@@ -91,3 +91,9 @@ test('a late flight during the trip becomes a proposal, and the plan waits for a
   await expect(page.locator('.proposal')).toContainText('lands on'); expect((await saved(page)).flight).toEqual(before)
   await button(page, 'Apply').click(); await expect.poll(async () => (await saved(page)).flight.slices[0].segments[0].depart).not.toBe(before.slices[0].segments[0].depart)
 })
+
+test('without hotels to show, the area reached on foot from the plans is measured', async ({ page }) => {
+  await page.route('**/api/isochrone', (r) => { const { at } = r.request().postDataJSON() as { at: { lat: number; lon: number } }, d = 0.0001; return r.fulfill({ json: { geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[at.lon - d, at.lat - d], [at.lon + d, at.lat - d], [at.lon + d, at.lat + d], [at.lon - d, at.lat + d], [at.lon - d, at.lat - d]]] } }] } } }) })
+  await japan(page); await tab(page, 'Stays'); await button(page, '20 min walk area').click()
+  await expect(page.locator('.ask')).toContainText(/1 of your \d+ plans are within a 20 minute walk/); await button(page, 'Hide walking area').click(); await expect(page.locator('.ask')).not.toContainText('20 minute')
+})

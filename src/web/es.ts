@@ -271,5 +271,6 @@ const es: Record<string, string> = {
   'ChatGPT keys do not work from a web page. Use a Gemini or Claude key, or run ATLAS on your computer.': 'Las claves de ChatGPT no funcionan desde una página web. Usa una de Gemini o Claude, o ejecuta ATLAS en tu computador.',
   'Key for Gemini or Claude': 'Clave de Gemini o Claude',
   'Claude keys are billed per use. On the free Gemini plan, Google uses what you write to improve its products.': 'Las claves de Claude se cobran por uso. En el plan gratis de Gemini, Google usa lo que escribes para mejorar sus productos.',
+  '{a} of your {b} plans are within a 20 minute walk.': '{a} de tus {b} planes quedan a 20 minutos a pie.',
 }
 export default es

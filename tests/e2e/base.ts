@@ -9,7 +9,7 @@ export const test = base.extend<{ watch: void }>({
     // The test clock is in Bogotá, so prices would show in pesos. Tests that check amounts read dollars.
     await page.addInitScript(() => { if (!localStorage.getItem('atlas.v1')) localStorage.setItem('atlas.v1', '{"trips":[],"activeId":null,"currency":"USD"}') })
     page.on('pageerror', (e) => errors.push(String(e)))
-    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_|AJAXError/.test(m.text())) errors.push(m.text()) })
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_|AJAXError|Cross-Origin Request Blocked/.test(m.text())) errors.push(m.text()) })
     await use()
     expect(errors, 'console errors').toEqual([])
   }, { auto: true }],

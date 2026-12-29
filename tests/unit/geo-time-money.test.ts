@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { bounds, distanceKm, greatCircle, subsolar, sun } from '../../src/domain/geo.ts'
+import { bounds, distanceKm, greatCircle, inside, subsolar, sun } from '../../src/domain/geo.ts'
 import { convert, format, major, split, sum, usd } from '../../src/domain/money.ts'
 import { addDays, diffDays, isOpen, local, offsetMinutes, openOn, weekday, zonedToUtc } from '../../src/domain/time.ts'
 import { airports, cities, gateway, groundLeg } from '../../src/domain/world.ts'
@@ -97,4 +97,10 @@ describe('money', () => {
     expect(major(19.99, 'USD').amount).toBe(1999); expect(major(1500, 'JPY').amount).toBe(1500)
     expect(format({ amount: 350000, currency: 'USD' })).toBe('$3,500'); expect(format({ amount: 1999, currency: 'USD' }, 'en', true)).toBe('$19.99')
   })
+})
+
+test('a point is inside an area, but not in its hole or beside it', () => {
+  const g: GeoJSON.Geometry = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]] }
+  expect([[1, 1], [5, 5], [11, 5], [-1, 5], [9, 9.5]].map((p) => inside(p as [number, number], g))).toEqual([true, false, false, false, true])
+  expect(inside([1, 1], { type: 'MultiPolygon', coordinates: [g.coordinates] })).toBe(true); expect(inside([1, 1], { type: 'Point', coordinates: [1, 1] })).toBe(false)
 })

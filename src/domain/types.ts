@@ -1,4 +1,7 @@
 import { z } from 'zod'
+
+// The security policy of the page forbids building code from text, so zod must not even try
+z.config({ jitless: true })
 import { findCity } from './world.ts'
 
 export const SCHEMA_VERSION = 1

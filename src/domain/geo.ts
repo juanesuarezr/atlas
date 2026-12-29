@@ -67,3 +67,9 @@ export function sun(date: string, p: Point): { rise: Date | null; set: Date | nu
   const transit = noon.getTime() + (((p.lon - s.lon + 540) % 360) - 180) * -4 * 6e4
   return { rise: new Date(transit - half), set: new Date(transit + half), daylight: Math.round((half * 2) / 6e4) }
 }
+
+/** Whether a point is inside a polygon, holes included. Good for areas of a city, not for ones that cross the 180th meridian. */
+export function inside([x, y]: LngLat, g: GeoJSON.Geometry): boolean {
+  const rings = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []
+  return rings.some((poly) => poly.reduce((odd, ring) => ring.reduce((o, [ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]; return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !o : o }, odd), false))
+}

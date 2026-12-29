@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { distanceKm } from '../../domain/geo.ts'
+import { distanceKm, inside } from '../../domain/geo.ts'
 import { rooms } from '../../domain/budget.ts'
 import { scoreStays } from '../../domain/optimize.ts'
 import { demoStays, invented, standing } from '../../domain/providers.ts'
@@ -32,6 +32,17 @@ function heart(trip: Trip, stopId: string) {
   return pts.length < 3 ? null : pts.reduce((a, b) => (far(b) < far(a) ? b : a))
 }
 
+/** The real walking area around one point, on the map until it is hidden or the panel closes. */
+function useReach() {
+  const [area, setArea] = useState<{ id: string; within: (p: { lat: number; lon: number }) => boolean } | null>(null)
+  useEffect(() => () => { void theWorld()?.setArea(null) }, [])
+  const reach = async (id: string, at: { lat: number; lon: number }, look = true) => {
+    if (area?.id === id) { setArea(null); void theWorld()?.setArea(null); return }
+    try { const { geojson } = await api<{ geojson: GeoJSON.FeatureCollection }>('isochrone', { at: { lat: at.lat, lon: at.lon }, minutes: [10, 20] }); setArea({ id, within: (p) => geojson.features.some((f) => inside([p.lon, p.lat], f.geometry)) }); if (look) set({ front: 'map' }); void theWorld()?.setArea(geojson); theWorld()?.go({ center: [at.lon, at.lat], zoom: 13.2, pitch: 35 }) } catch (e) { say((e as Error).message, { bad: true }) }
+  }
+  return [area, reach] as const
+}
+
 function StaysIn({ trip, stop }: { trip: Trip; stop: Trip['stops'][number] }) {
   const sched = stopSchedule(trip).find((s) => s.stop.id === stop.id)!
   const hotels = useHotels({ cityId: stop.cityId, from: sched.arrive, nights: stop.nights, guests: trip.travelers.length, originId: trip.originId }), real = hotels?.stays.length ? hotels.stays : null
@@ -42,11 +53,12 @@ function StaysIn({ trip, stop }: { trip: Trip; stop: Trip['stops'][number] }) {
 
 /** Without a real provider there are no hotels to rank: the area that suits the plan, the way to real prices, and a place to write the one found. */
 function StayEstimate({ trip, stop, sched, links, failed }: { trip: Trip; stop: Trip['stops'][number]; sched: StopDates; links: ReactNode; failed: boolean }) {
-  const { show, about } = useMoney(), c = city(stop.cityId), near = heart(trip, stop.id), party = trip.travelers.length, mine = stop.stay && !invented(stop.stay) ? stop.stay : null
+  const { show, about } = useMoney(), c = city(stop.cityId), near = heart(trip, stop.id), party = trip.travelers.length, mine = stop.stay && !invented(stop.stay) ? stop.stay : null, [area, reach] = useReach()
+  const placed = trip.items.flatMap((i) => (i.stopId === stop.id && i.lat !== undefined && i.lon !== undefined ? [{ lat: i.lat, lon: i.lon }] : []))
   const put = (stay: StayOffer | null) => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay } : x)) })
   const save = (nightly: Money, name: string) => { put({ ...demoStays(c)[1], id: uid('own'), name, nightly, capacity: party, mandatoryFees: null, quoted: stayTerms(trip, sched), source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' } }); say('Saved. Your budget now uses this price.') }
   return <>
-    {near && <div className="ask"><p>{t('Your plans in {x} are around {y}. Look for a place near there and you will move less.', { x: c.name, y: near.title })}</p></div>}
+    {near && <div className="ask"><p>{t('Your plans in {x} are around {y}. Look for a place near there and you will move less.', { x: c.name, y: near.title })}</p>{area && <p>{t('{a} of your {b} plans are within a 20 minute walk.', { a: placed.filter(area.within).length, b: placed.length })} <Tag type="live" /></p>}<Button aria-pressed={!!area} onClick={() => void reach(near.title, near, false)}>{area ? t('Hide walking area') : t('20 min walk area')}</Button></div>}
     {links}
     {failed && <p className="hint">{t('Real hotels could not be loaded.')}</p>}
     {mine ? <div className="row spread own-price"><p><strong>{mine.name}</strong><small>{t('{x} a night', { x: show(mine.nightly) })}</small></p><Tag type={standing(mine, stayTerms(trip, sched))} />{mine.quoted && standing(mine, stayTerms(trip, sched)) === 'expired' && <Button onClick={() => put({ ...mine, quoted: stayTerms(trip, sched), source: { ...mine.source, retrievedAt: new Date().toISOString() } })}>{t('Same price')}</Button>}<Button disabled={stop.locked} onClick={() => put(pickStay(trip, stop.cityId))}>{t('Remove')}</Button></div>
@@ -60,7 +72,7 @@ function Hotels({ trip, stop, sched, real, children }: { trip: Trip; stop: Trip[
   const focusPlace = useAtlas((s) => s.focusPlace), { show } = useMoney()
   useEffect(() => { set({ hotels: { stopId: stop.id, list: real } }); return () => set({ hotels: null }) }, [real, stop.id])
   const [on, setOn] = useState<Filter[]>([]), [max, setMax] = useState(0), [sort, setSort] = useState<'fit' | 'price'>('fit'), [far, setFar] = useState(0)
-  const [walks, setWalks] = useState<{ key: string; minutes: Record<string, number> } | null>(null), [busy, setBusy] = useState(false), [area, setArea] = useState<string | null>(null)
+  const [walks, setWalks] = useState<{ key: string; minutes: Record<string, number> } | null>(null), [busy, setBusy] = useState(false), [area, reach] = useReach()
   const scored = useMemo(() => scoreStays(trip, stop.id, real), [trip, stop, real])
   const c = city(stop.cityId), planned = trip.items.filter((i) => i.stopId === stop.id && i.lat !== undefined).length
   const usdc = (amount: number) => show({ amount, currency: 'USD' })
@@ -74,10 +86,6 @@ function Hotels({ trip, stop, sched, real, children }: { trip: Trip; stop: Trip[
       const r = await api<{ minutes: (number | null)[][] }>('matrix', { from: from.map(({ stay }) => ({ lat: stay.lat, lon: stay.lon })), to, mode: 'pedestrian' })
       setWalks({ key, minutes: Object.fromEntries(from.map((s, i) => { const m = r.minutes[i].filter((x): x is number => x !== null); return [s.stay.id, m.length ? Math.round(m.reduce((a, b) => a + b, 0) / m.length) : -1] })) })
     } catch (e) { say((e as Error).message, { bad: true }) } finally { setBusy(false) }
-  }
-  const reach = async (s: StayOffer) => {
-    if (area === s.id) { setArea(null); void theWorld()?.setArea(null); return }
-    try { const r = await api<{ geojson: GeoJSON.FeatureCollection }>('isochrone', { at: { lat: s.lat, lon: s.lon }, minutes: [10, 20] }); setArea(s.id); set({ front: 'map' }); void theWorld()?.setArea(r.geojson); theWorld()?.go({ center: [s.lon, s.lat], zoom: 13.2, pitch: 35 }) } catch (e) { say((e as Error).message, { bad: true }) }
   }
   return <>
     {children}
@@ -99,7 +107,7 @@ function Hotels({ trip, stop, sched, real, children }: { trip: Trip; stop: Trip[
         <dl className="cost"><div><dt>{t('{n} nights', { n: stop.nights })}{rooms(stay, trip.travelers.length) > 1 && `, ${t('{n} rooms', { n: rooms(stay, trip.travelers.length) })}`}</dt><dd className="mono">{usdc(s.stayCents)}</dd></div><div><dt>{t('Getting around')}</dt><dd className="mono">{usdc(s.mobilityCents)}</dd></div><div className="sum"><dt>{t('Together')}</dt><dd className="mono">{usdc(s.adjustedCents)}</dd></div></dl>
         <p className="facts">{planned ? t('About {x} of travel a day, {p}% of trips on foot.', { x: span(s.minutesPerDay), p: Math.round(s.walkShare * 100) }) : ''} {s.foodNearby > 0 && t('{n} of the listed restaurants within a short walk.', { n: s.foodNearby })} {t('{k} km to the airport.', { k: s.airportKm })} <Tag type="estimated" /></p>
         {w !== undefined && w >= 0 && <p className="facts">{t('Average real walk to your places: {x}', { x: span(w) })} <Tag type="live" /></p>}
-        <div className="row"><Button kind={mine && !old ? 'quiet' : 'primary'} disabled={(mine && !old) || stop.locked} onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: { ...stay, quoted: stayTerms(trip, sched) } } : x)) })}>{old ? t('Use today\'s price') : mine ? t('Staying here') : t('Stay here')}</Button><Button aria-pressed={area === stay.id} onClick={() => reach(stay)}>{area === stay.id ? t('Hide walking area') : t('20 min walk area')}</Button>{safeUrl(stay.bookingUrl) && <a href={safeUrl(stay.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('See on {x}', { x: stay.source.provider })}</a>}{mine && <Button onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: null } : x)) })}>{t('Remove')}</Button>}</div>
+        <div className="row"><Button kind={mine && !old ? 'quiet' : 'primary'} disabled={(mine && !old) || stop.locked} onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: { ...stay, quoted: stayTerms(trip, sched) } } : x)) })}>{old ? t('Use today\'s price') : mine ? t('Staying here') : t('Stay here')}</Button><Button aria-pressed={area?.id === stay.id} onClick={() => void reach(stay.id, stay)}>{area?.id === stay.id ? t('Hide walking area') : t('20 min walk area')}</Button>{safeUrl(stay.bookingUrl) && <a href={safeUrl(stay.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('See on {x}', { x: stay.source.provider })}</a>}{mine && <Button onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: null } : x)) })}>{t('Remove')}</Button>}</div>
       </li>
     })}</ul>
   </>
