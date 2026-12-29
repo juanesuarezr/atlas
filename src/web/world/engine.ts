@@ -135,7 +135,8 @@ export class World {
     if (keep) this.remember()
     const to = { center: c.center, zoom: c.zoom, pitch: c.pitch ?? 0, bearing: c.bearing ?? 0 }
     if (this.reduced) this.map.jumpTo(to)
-    else this.map.flyTo({ ...to, duration: ms, curve: 1.35, speed: 0.9, maxDuration: 6500, essential: true })
+    // An undefined duration would replace MapLibre's own when the camera is already there, and break the sum
+    else this.map.flyTo({ ...to, ...(ms !== undefined && { duration: ms }), curve: 1.35, speed: 0.9, maxDuration: 6500, essential: true })
   }
   fit(pts: LngLat[], ms = 2200) {
     if (!pts.length) return

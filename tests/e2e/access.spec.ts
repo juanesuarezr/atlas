@@ -21,6 +21,11 @@ test('no automatic accessibility failures on any screen', async ({ page }) => {
   await button(page, 'Map layers').click(); await audit(page, 'layers')
 })
 
+test('with reduced motion nothing slides, not even for one frame', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/')
+  expect(await page.locator('#ask').evaluate((el) => { el.style.marginLeft = '0px'; getComputedStyle(el).marginLeft; el.style.marginLeft = '50px'; return getComputedStyle(el).marginLeft })).toBe('50px')
+})
+
 test('a trip can be made and changed with the keyboard alone', async ({ page }) => {
   await page.goto('/')
   await page.locator('#ask').focus(); await page.keyboard.type('10 days in Rome and Florence from Bogotá with $3,000'); await page.keyboard.press('Enter')

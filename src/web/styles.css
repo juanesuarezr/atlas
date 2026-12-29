@@ -211,7 +211,7 @@ dl > div { display: flex; justify-content: space-between; gap: 12px } dt { color
   .providers summary { grid-template-columns: 1fr auto } .providers summary span { display: none }
 }
 @media (max-width: 1180px) and (min-width: 860px) { :root { --panel: 372px } .mode-explore { --panel: 400px } .demo-flag { display: none } .top nav button { padding: 0 8px } }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important } }
 @media (prefers-contrast: more) { :root { --line: rgba(255, 255, 255, .45); --muted: #d2dcdc } .panel { background: #000 } }
 
 .print { display: none }

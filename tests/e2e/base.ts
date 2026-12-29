@@ -16,6 +16,8 @@ export const test = base.extend<{ watch: void }>({
 })
 export { expect }
 
+/** False only in Firefox on GitHub's machines, which have no 3D there. Anywhere else a missing globe is a failure. */
+export const globe = async (page: Page) => !process.env.CI || page.context().browser()?.browserType().name() !== 'firefox' || page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
 export const ask = async (page: Page, text: string) => { await page.locator('#ask').fill(text); await page.locator('#ask').press('Enter') }
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const main = (page: Page, name: string) => page.getByRole('navigation', { name: 'Modes' }).getByRole('button', { name }).click()

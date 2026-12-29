@@ -7,7 +7,8 @@ Run on 29 December 2026: Apple M5 with 16 GB, macOS, Node 26.7. Only results tha
 | Types | `npm run typecheck` | No errors |
 | Lint | `npm run lint` | No errors |
 | Unit and integration | `npm test` | 236 of 236 passed, 14 files |
-| Browser | `npm run e2e` | 66 of 66 passed, 3.7 minutes |
+| Browser | `npm run e2e` | 69 of 69 passed, 4.3 minutes |
+| Browser, on GitHub | First run there, 29 December 2026 | 62 of 66 passed. The four failures are explained below and fixed; not yet repeated on GitHub |
 | Production build | `npm run build` | Succeeds |
 | Cloudflare program, on this computer | `wrangler dev` | See below |
 | Known vulnerabilities | `npm audit` | 0 |
@@ -90,6 +91,17 @@ Every browser test also fails on an uncaught error or an unexpected console erro
 - Keys invented on purpose against Google and Anthropic from the page: both refused them in a way ATLAS could explain.
 
 Not run: Duffel with a live token, Viator, Ticketmaster, and Claude or OpenAI with real keys. A working key inside the tab. The Safari app, physical phones, a rollback on Cloudflare.
+
+## The first run on GitHub
+
+GitHub's machines have no graphics card. Four tests failed there and not here:
+
+- **A real fault.** Sending the camera where it already was, for example by opening a city and then changing tab, broke the movement with an error. Fixed, with a test that failed before.
+- **A real fault, small.** With reduced motion, every change still took one frame. On a slow machine the question bar stayed under the timeline for that frame. Fixed, with a test that failed before.
+- **Time.** The full journey did not fit in two minutes when the processor draws the globe. Limits are longer on GitHub only.
+- **No 3D in its Firefox.** ATLAS showed its message and kept working. On GitHub only, that journey expects the message instead of the globe, and the camera test is skipped.
+
+The same conditions were imitated here (Chromium drawing by processor, Firefox without WebGL): 42 passed and 1 skipped.
 
 ## Measurements
 

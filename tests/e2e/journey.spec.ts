@@ -1,13 +1,14 @@
 import { readFile } from 'node:fs/promises'
-import { ask, button, expect, japan, JAPAN, mode, saved, tab, test, total } from './base.ts'
+import { ask, button, expect, globe, japan, JAPAN, mode, saved, tab, test, total } from './base.ts'
 
 test('the whole journey, from an empty globe to an exported trip', async ({ page }) => {
   await test.step('1. open the application', async () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Where do you want to go?' })).toBeVisible()
-    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+    await expect(page.locator(await globe(page) ? 'canvas.maplibregl-canvas' : '.nogl')).toBeVisible()
   })
   await test.step('2. explore the globe', async () => {
+    if (!await globe(page)) return
     const canvas = page.locator('canvas.maplibregl-canvas')
     await page.waitForTimeout(2500)
     const before = await canvas.screenshot()

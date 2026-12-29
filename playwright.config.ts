@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test'
 
 const mac = process.platform === 'darwin'
+// GitHub's machines draw the globe without a graphics card: everything works, several times slower
+const slow = process.env.CI ? 4 : 1
 export default defineConfig({
-  testDir: 'tests/e2e', timeout: 120_000, expect: { timeout: 15_000 }, workers: 2, retries: 0, reporter: [['list'], ['json', { outputFile: 'test-results/e2e.json' }]],
+  testDir: 'tests/e2e', timeout: 120_000 * slow, expect: { timeout: 15_000 * slow }, workers: 2, retries: 0, reporter: [['list'], ['json', { outputFile: 'test-results/e2e.json' }]],
   use: { baseURL: 'http://127.0.0.1:3100', locale: 'en-US', timezoneId: 'America/Bogota', trace: 'retain-on-failure', launchOptions: { args: mac ? ['--use-angle=metal', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
   projects: [
     { name: 'desktop', testIgnore: /small\.spec/, use: { ...devices['Desktop Chrome'], channel: 'chromium', viewport: { width: 1440, height: 900 } } },

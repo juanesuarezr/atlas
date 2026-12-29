@@ -1,4 +1,4 @@
-import { ask, button, expect, japan, mode, saved, tab, test } from './base.ts'
+import { ask, button, expect, globe, japan, mode, saved, tab, test } from './base.ts'
 
 test('the header is never covered, and prices follow the country of the visitor', async ({ page, browser }) => {
   await page.goto('/'); await mode(page, 'Explore')
@@ -96,4 +96,13 @@ test('without hotels to show, the area reached on foot from the plans is measure
   await page.route('**/api/isochrone', (r) => { const { at } = r.request().postDataJSON() as { at: { lat: number; lon: number } }, d = 0.0001; return r.fulfill({ json: { geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[at.lon - d, at.lat - d], [at.lon + d, at.lat - d], [at.lon + d, at.lat + d], [at.lon - d, at.lat + d], [at.lon - d, at.lat - d]]] } }] } } }) })
   await japan(page); await tab(page, 'Stays'); await button(page, '20 min walk area').click()
   await expect(page.locator('.ask')).toContainText(/1 of your \d+ plans are within a 20 minute walk/); await button(page, 'Hide walking area').click(); await expect(page.locator('.ask')).not.toContainText('20 minute')
+})
+
+test('the camera can be sent where it already is', async ({ page }) => {
+  await page.goto('/?debug'); test.skip(!await globe(page), 'no 3D here'); await page.waitForFunction(() => 'atlasWorld' in window)
+  const at = await page.evaluate(async () => {
+    const w = (window as unknown as { atlasWorld: { map: { jumpTo: (c: object) => void; getCenter: () => { lng: number }; stop: () => void }; stop: () => void; go: (c: object) => void } }).atlasWorld, c = { center: [139.7, 35.7], zoom: 11.4, pitch: 40, bearing: 0 }
+    w.stop(); w.map.jumpTo(c); w.go(c); await new Promise((r) => setTimeout(r, 900)); return w.map.getCenter().lng
+  })
+  expect(at).toBeCloseTo(139.7, 1)
 })
