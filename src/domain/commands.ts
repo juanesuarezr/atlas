@@ -126,7 +126,7 @@ export const COMMANDS = {
     if (!findCity(a.cityId)) throw new PlanError(`Unknown city. Known: ${cities.map((x) => x.id).join(', ')}`)
     const t = need(c)
     const next = addStop(t, a.cityId, a.nights, a.position ?? t.stops.length)
-    return { trip: t.flightLocked ? fitNights(next) : requote(next), result: 'Added' }
+    return { trip: settle(t.flightLocked ? fitNights(next) : requote(next)), result: 'Added' }
   }),
   removeDestination: define('edit', 'Removes a stop and its activities.', z.object({ stopId }), (c, a) => { const t = need(c); t.items.filter((i) => i.stopId === a.stopId).forEach((i) => guard(c, i)); const next = removeStop(t, a.stopId); return { trip: !next.stops.length || t.flightLocked ? { ...next, flight: next.stops.length ? next.flight : null } : requote(next), result: 'Removed' } }),
   moveDestination: define('edit', 'Moves a stop to another position in the route.', z.object({ stopId, position: z.number().int().min(0).max(12) }), (c, a) => { const t = need(c), next = moveStop(t, a.stopId, a.position); return { trip: t.flightLocked ? next : requote(next), result: 'Moved' } }),
@@ -172,7 +172,7 @@ export const COMMANDS = {
     const reprices = !!a.airport || next.days !== t.days || next.start !== t.start || next.cabin !== t.cabin || next.returnHome !== t.returnHome || next.originId !== t.originId || next.travelers.length !== t.travelers.length
     if (a.stays) next = { ...next, stops: next.stops.map((s) => (s.locked || (s.stay && !invented(s.stay)) ? s : { ...s, stay: pickStay(next, s.cityId, ({ simple: 1, comfortable: 2, upscale: 3 } as const)[a.stays!]) })) }
     if (a.prefer) next = releg({ ...next, prefer: a.prefer === 'any' ? undefined : a.prefer })
-    if (reprices && t.stops.length) next = t.flightLocked || !t.flight ? fitNights(next) : requote(next)
+    if (reprices && t.stops.length) next = settle(t.flightLocked || !t.flight ? fitNights(next) : requote(next))
     return { trip: next, result: 'Updated' }
   }),
   requoteFlights: define('edit', 'Prices the flights again for the current route and dates.', z.object({}), (c) => ({ trip: requote(need(c)), result: 'Priced' })),
