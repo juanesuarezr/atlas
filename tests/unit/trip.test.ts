@@ -7,7 +7,7 @@ import es from '../../src/web/es.ts'
 import { flightDates } from '../../src/domain/providers.ts'
 import { conflicts, days, endDate, freeSlot, LockedError, moveStop, PlanError, stopSchedule, withStops } from '../../src/domain/trip.ts'
 import { Trip } from '../../src/domain/types.ts'
-import { places } from '../../src/domain/world.ts'
+import { cities, cityPhoto, places } from '../../src/domain/world.ts'
 import { activity, bare, JAPAN, NOW, plan, rates } from './fixtures.ts'
 
 const ctx = (trip: Trip | null, actor: Ctx['actor'] = 'user'): Ctx => ({ trip, saved: [], rates, actor, now: NOW })
@@ -271,3 +271,5 @@ test('withStops keeps the leg between neighbours that stay neighbours', () => {
   const t = plan(), x = withStops(t, [...t.stops, { ...t.stops[0], id: 'extra', cityId: 'hiroshima' }])
   expect(x.legs.slice(0, 2)).toEqual(t.legs)
 })
+
+test('the catalogue gives almost every city a photo', () => { expect(cities.filter((c) => cityPhoto(c.id)).length).toBeGreaterThan(120) })

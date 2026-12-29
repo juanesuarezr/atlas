@@ -50,3 +50,13 @@ test('the privacy page is readable without scripts', async ({ page }) => {
   expect(await page.locator('script').count()).toBe(0)
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => v.id)).toEqual([])
 })
+
+test('the page of a ready route reads without scripts and opens that route in ATLAS', async ({ page }) => {
+  await page.goto('/routes/italy-from-north-to-south/')
+  await expect(page.locator('h1')).toHaveText('Italy from north to south'); await expect(page.locator('section')).toHaveCount(5); await expect(page.locator('main')).toContainText('not an offer')
+  expect(await page.locator('script').count()).toBe(0); await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /^https:.*\/routes\/italy-from-north-to-south\/$/)
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+  for (const url of ['/rutas/', '/sitemap.xml', '/robots.txt', '/og.jpg']) expect((await page.request.get(url)).status(), url).toBe(200)
+  await page.locator('.go').click(); await expect(page.locator('.route-draft li')).toHaveCount(5); expect(new URL(page.url()).search).toBe('')
+  await button(page, 'Build this trip').click(); await expect(page.locator('.stops .stop')).toHaveCount(5)
+})

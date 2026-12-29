@@ -13,7 +13,7 @@
     "dev:web": "vite",
     "dev:api": "node --env-file-if-exists=.env --watch src/server/main.ts",
     "start": "npm run build && node scripts/dev.ts --preview",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/pages.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

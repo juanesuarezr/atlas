@@ -83,9 +83,13 @@ const photos = new Map<string, Pick<Place, 'name' | 'image' | 'rank'>>([
   ['punta-cana', { name: 'Playa Bávaro', rank: 0, image: { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Playa_Bavaro_Punta_Cana_-_01.jpg/960px-Playa_Bavaro_Punta_Cana_-_01.jpg', page: 'https://commons.wikimedia.org/wiki/File:Playa_Bavaro_Punta_Cana_-_01.jpg', license: 'CC BY-SA 4.0', artist: 'Oleg Yunakov' } }],
   ['san-andres', { name: 'San Andrés', rank: 0, image: { url: 'https://upload.wikimedia.org/wikipedia/commons/5/55/Sanandresbeach.jpg', page: 'https://commons.wikimedia.org/wiki/File:Sanandresbeach.jpg', license: 'Public domain', artist: 'Dsvargas' } }],
 ])
-for (const p of places) if (p.image && (photos.get(p.cityId)?.rank ?? -1) < p.rank) photos.set(p.cityId, p)
 /** The best-known photographed place stands for its city. */
 export const cityPhoto = (id: string) => photos.get(id)
+/** Called once by catalog.ts. */
+export function stock(seen: Place[], eaten: Restaurant[]) {
+  for (const p of seen) { places.push(p); placeById.set(p.id, p); if (p.image && (photos.get(p.cityId)?.rank ?? -1) < p.rank) photos.set(p.cityId, p) }
+  for (const r of eaten) { restaurants.push(r); restaurantById.set(r.id, r) }
+}
 
 /** Turns a place found by name into a city ATLAS can plan. `sea` says whether driving to a known city needs a ferry, which decides if buses and cars are offered. */
 export async function adopt(p: Omit<Spot, 'land'>, sea: (to: City) => Promise<boolean>): Promise<string> {

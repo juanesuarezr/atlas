@@ -4,7 +4,7 @@ import { diffTrips, execute, fixAll, interpretEdit, LAYERS, UiAction, type AppMo
 import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { mergeById } from '../domain/merge.ts'
-import { createTrip, editIdeas, likelyPlace, parseRequest, plain, type Constraints, type ExploreQuery } from '../domain/planner.ts'
+import { createTrip, editIdeas, likelyPlace, parseRequest, plain, ROUTES, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights, invented } from '../domain/providers.ts'
 import { fromLink, toLink } from '../domain/share.ts'
 import { localize, renamed } from './names.ts'
@@ -375,6 +375,9 @@ export async function share(trip: Trip) {
 }
 /** A trip that arrives in the address is only a proposal: it is saved when the person accepts it. */
 export async function receive() {
+  // The public page of a ready route opens it here
+  const route = ROUTES.find((r) => r.id === new URLSearchParams(location.search).get('route'))
+  if (route) { history.replaceState(history.state, '', location.pathname); const c = defaultRequest(); return set({ mode: 'explore', visiting: null, exploring: null, stopId: null, request: { ...c, intent: 'trip', budget: null, cityIds: route.cityIds.filter((id) => id !== c.originId), days: route.days, interests: route.interests } }) }
   const text = location.hash.match(/^#trip=(.*)$/s)?.[1]
   if (text === undefined) return
   history.replaceState(history.state, '', location.pathname + location.search)

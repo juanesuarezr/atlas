@@ -13,3 +13,9 @@
 
 /privacy
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+
+/rutas/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+
+/routes/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
