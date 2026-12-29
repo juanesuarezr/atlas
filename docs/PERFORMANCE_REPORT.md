@@ -16,7 +16,18 @@ Chromium imitating a Pixel 7: 1.6 Mbps, 150 ms of delay, processor slowed 4 time
 
 The first typing delay is one interaction while the page still loads, not the INP that Google reports from real visits. **In the worst run it was above the goal.**
 
-Before and after were measured on the same local server. The public site adds the distance to Cloudflare. It still runs the old version, so its new numbers are unknown until it is published.
+Before and after were measured on the same local server. 
+## The same phone against findatlas.world
+
+| | Old version, 28 December | New version, 29 December | Goal |
+| --- | --- | --- | --- |
+| Largest contentful paint | 7.0 to 7.5 s | 0.79, 0.88 and **3.5 s** | 2.5 s |
+| Question box usable | 7.0 to 7.6 s | 2.9 to 3.3 s | |
+| Delay of the first typing | Not recorded | **1.3 to 2.2 s** | 0.2 s |
+| Layout shift | Not recorded | 0.001 | 0.1 |
+| Downloaded in total | 1,414 KB | 1,274 KB | |
+
+**Two goals are not met on the real site.** One run of three painted late, and the first typing is slow on a slow phone, much slower than on the local server. The cause was not investigated. The likely one is that the map and the catalogue arrive while the person starts to type.
 
 ## What changed
 
@@ -52,6 +63,6 @@ Before and after were measured on the same local server. The public site adds th
 
 Battery, graphics memory, real phones, and frame rate on weak hardware. **Settings, Map quality, Light** exists for those devices.
 
-## Next, if visits show it matters
+## Next
 
-Split the catalogue by city (391 KB is the largest file), and move the optimizer to a worker if a trip ever takes over 200 ms on a phone.
+Find what blocks the first typing on the real site. Then, if visits show it matters, split the catalogue by city (391 KB is the largest file), and move the optimizer to a worker if a trip ever takes over 200 ms on a phone.

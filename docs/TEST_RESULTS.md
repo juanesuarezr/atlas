@@ -1,6 +1,6 @@
 # Test results
 
-Run on 29 December 2026 on the branch `transform`: Apple M5 with 16 GB, macOS, Node 26.7. Only results that were actually obtained are listed.
+Run on 29 December 2026: Apple M5 with 16 GB, macOS, Node 26.7. Only results that were actually obtained are listed.
 
 | Check | Command | Result |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Run on 29 December 2026 on the branch `transform`: Apple M5 with 16 GB, macOS, N
 | **Simulated** | ATLAS reacts well to an answer we wrote. Nothing about the provider | All automated tests of Duffel, Viator, Ticketmaster, Kiwi.com, trivago, Transitous and the AI |
 | **Sandbox** | The provider accepts our requests in its test system | Duffel, 27 December 2026: five searches and one refreshed offer |
 | **Live** | The real service answered through ATLAS | 27 to 29 December 2026: Valhalla, Open-Meteo (weather and cities), Frankfurter, Transitous, Overpass, Wikivoyage, Kiwi.com, trivago, Gemini, Claude Code, Codex. By hand, not repeated automatically |
-| **Production** | The public site behaves | 28 December 2026 for the version published now. **Nothing yet for this branch** |
+| **Production** | The public site behaves | 29 December 2026, after publishing: every page and file of the list in [Deployment](DEPLOYMENT.md), a trip to Tokyo, Osaka and Nara built on a computer and on an emulated phone without errors, live weather and city search, 403 for another origin, 503 for the AI |
 
 ## Browsers
 

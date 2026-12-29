@@ -2,7 +2,7 @@
 
 Public address: https://findatlas.world, on Cloudflare Workers. Cloudflare serves the files. Only `/api/` runs code. There is no database, and trips stay in each browser.
 
-**The site still runs the version of 28 December 2026.** The work on the branch `transform` is not published: it waits for the owner.
+**Published on 29 December 2026**, version `402f1b94-3455-4f8a-8a40-89b80bfd5952`, with the owner's approval.
 
 ## Before publishing
 
@@ -31,6 +31,8 @@ For a staging site on the internet, add an environment with another name, its ow
 npm run deploy
 ```
 
+For the first minute or two some visitors can get a mix of the old and the new version. Wait before judging a failure: on 29 December 2026 the page did not start and one address answered 404 right after publishing, and both worked shortly after.
+
 Then check, on the real site: the page opens, `/api/status` answers, a trip builds, `/sitemap.xml` and one page of `/rutas/` open, and the response headers still carry the security policy.
 
 ## Go back
@@ -39,7 +41,7 @@ Then check, on the real site: the page opens, `/api/status` answers, a trip buil
 npx wrangler rollback <version id>
 ```
 
-It covers code and files together. Not rehearsed yet. Version of 28 December 2026: `9527b5e6-52a4-466f-ab68-75c44f875d22`.
+It covers code and files together. Not rehearsed yet. Previous version, of 28 December 2026: `9527b5e6-52a4-466f-ab68-75c44f875d22`.
 
 **What an older version does with newer trips:** it does not know cities outside the 126, so it sets those trips aside as damaged. A copy stays in that browser, but ATLAS does not bring it back by itself. Other trips open normally. So go back early, or fix forward once visitors have planned such trips.
 

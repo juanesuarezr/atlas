@@ -1,6 +1,6 @@
 # Implementation progress
 
-29 December 2026. **Public site:** the version of 28 December. **Branch `transform`:** everything below, not published.
+29 December 2026. Everything marked as done is on the [public site](https://findatlas.world) since that day.
 
 | Phase of the plan | State | What exists | What is missing |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@
 
 ## Next, in this order
 
-1. Publish, and check the real site.
+1. The first typing takes 1.3 to 2.2 s on a slow phone on the real site: see [performance](PERFORMANCE_REPORT.md).
 2. Ask Kiwi.com and trivago for permission. Nothing else would change the product as much.
 3. Five sessions with travellers.
 4. Decide on a server for trips (sync and groups) with what those sessions say.
