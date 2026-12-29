@@ -45,7 +45,7 @@ test('the whole journey, from an empty globe to an exported trip', async ({ page
   })
   await test.step('6. select destinations', async () => {
     await tab(page, 'Route')
-    await page.getByLabel('Add a destination').selectOption('hiroshima')
+    const add = page.getByRole('combobox', { name: 'Add a destination' }); await add.fill('hiro'); await add.press('Enter')
     await expect(page.locator('.stops .stop')).toHaveCount(4)
     await page.locator('.stop-name', { hasText: 'Hiroshima' }).click(); await button(page, 'Remove Hiroshima').click()
     await expect(page.locator('.stops .stop')).toHaveCount(3)

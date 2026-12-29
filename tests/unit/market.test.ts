@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { listings } from '../../scripts/wikitext.ts'
+import { listings } from '../../src/server/wikitext.ts'
 import { COUNTRIES } from '../../data/countries.ts'
 import { execute } from '../../src/domain/commands.ts'
 import { currencyOf, major, rounded } from '../../src/domain/money.ts'

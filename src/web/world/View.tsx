@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { gateway, airports, airportTz, city, findCity, groundLeg, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
+import { gateway, airports, mainAirports, city, findCity, groundLeg, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
 import { greatCircle, type LngLat } from '../../domain/geo.ts'
 import { explore } from '../../domain/planner.ts'
 import { hasPlace } from '../../domain/providers.ts'
@@ -87,7 +87,7 @@ export function WorldView() {
   const group = useMemo(() => (trip ? Object.values(s.trips).filter((x) => x.groupId === trip.groupId) : []), [trip, s.trips])
 
   const scene = useMemo((): Scene => {
-    const out: Scene = { arcs: [], ground: [], cities: [], stays: [], items: [], places: [], food: [], airports: Object.entries(airports).filter(([code]) => airportTz(code)).map(([code, a]) => ({ at: at(a), props: { code } })) }
+    const out: Scene = { arcs: [], ground: [], cities: [], stays: [], items: [], places: [], food: [], airports: Object.entries(airports).filter(([code]) => mainAirports.has(code)).map(([code, a]) => ({ at: at(a), props: { code } })) }
     const dot = (id: string, props: Record<string, unknown>): Feature => { const c = city(id); return { at: at(c), props: { id, name: c.name, sub: '', size: 5, color: '#f1eee2', alpha: 1, order: 1, ...props } } }
     if (s.mode === 'explore') {
       const origin = s.request?.originId ?? s.exploring?.originId

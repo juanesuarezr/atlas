@@ -9,7 +9,7 @@ beforeEach(() => { clearCache(); vi.stubEnv('NODE_ENV', 'test') })
 
 // Shapes and times copied from real answers of 27 December 2026
 const seg = (from: string, to: string, departureTime: string, arrivalTime: string, minutes: number, carrier = 'DM', flightNumber = 'DM1507') => ({ from, to, departureTime, arrivalTime, durationSeconds: minutes * 60, carrier, carrierName: carrier === 'DM' ? 'Arajet' : 'TAP Portugal', flightNumber })
-const viaSantoDomingo = { segments: [seg('BOG', 'SDQ', '2027-02-15T21:05:00', '2027-02-16T00:47:00', 162), seg('SDQ', 'EWR', '2027-02-16T06:10:00', '2027-02-16T09:30:00', 260, 'DM', 'DM2310'), seg('EWR', 'LIS', '2027-02-16T17:40:00', '2027-02-17T05:25:00', 405, 'TP', 'TP202'), seg('LIS', 'MAD', '2027-02-17T09:00:00', '2027-02-17T11:20:00', 80, 'TP', 'TP1012')] }
+const viaSantoDomingo = { segments: [seg('BOG', 'JBQ', '2027-02-15T21:05:00', '2027-02-16T00:47:00', 162), seg('JBQ', 'EWR', '2027-02-16T06:10:00', '2027-02-16T09:30:00', 260, 'DM', 'DM2310'), seg('EWR', 'LIS', '2027-02-16T17:40:00', '2027-02-17T05:25:00', 405, 'TP', 'TP202'), seg('LIS', 'MAD', '2027-02-17T09:00:00', '2027-02-17T11:20:00', 80, 'TP', 'TP1012')] }
 const direct = (from: string, to: string, day: string) => ({ segments: [from === 'BOG' ? seg(from, to, `${day}T18:00:00`, '2027-02-16T10:00:00', 600, 'AV', 'AV10') : seg(from, to, `${day}T12:00:00`, `${day}T16:30:00`, 630, 'AV', 'AV11')] })
 const trip = (outbound: object, price = 514, o: object = {}) => ({ price, bookingUrl: 'https://kiwi.com/u/abc', baggage: { checkedBag: 0 }, outbound, ...o })
 const Q = { slices: [{ from: 'BOG', to: 'MAD', date: '2027-02-15' }], adults: 1, children: 0, cabin: 'economy' as const }

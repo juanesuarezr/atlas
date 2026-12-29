@@ -4,10 +4,9 @@ import { budget } from '../../domain/budget.ts'
 import { conflicts, days, setLeg, stopSchedule, type Conflict } from '../../domain/trip.ts'
 import type { CommandName } from '../../domain/commands.ts'
 import { connections, invented } from '../../domain/providers.ts'
-import { countryName } from '../../domain/planner.ts'
 import { clock, span } from '../../domain/time.ts'
 import type { Trip } from '../../domain/types.ts'
-import { cities, city } from '../../domain/world.ts'
+import { city } from '../../domain/world.ts'
 import { date, t } from '../i18n.ts'
 import { commit, dropItems, patch, resolve, run, set, share, useAtlas, visit } from '../store.ts'
 import { Button, cls, Icon, Stepper, Tabs, Text, useMoney } from '../ui.tsx'
@@ -15,6 +14,7 @@ import { DayView } from './Day.tsx'
 import { MODE_ICON, MODE_NAME } from './icons.ts'
 import { Ways } from './Ways.tsx'
 import { Flights } from './Flights.tsx'
+import { PlaceSearch } from './Place.tsx'
 import { Prepare } from './Prepare.tsx'
 import { RoadView } from './Road.tsx'
 import { Stays } from './Stays.tsx'
@@ -50,6 +50,7 @@ export function Plan({ trip }: { trip: Trip }) {
   )
 }
 
+const NONE: string[] = []
 function Overview({ trip }: { trip: Trip }) {
   const { about } = useMoney(), rates = useAtlas((s) => s.rates), openId = useAtlas((s) => s.stopId), [way, setWay] = useState<string | null>(null), [view, setView] = useState<'route' | 'calendar'>('route'), [drag, setDrag] = useState<string | null>(null)
   const sched = useMemo(() => stopSchedule(trip), [trip]), problems = useMemo(() => conflicts(trip).filter((c) => c.severity !== 'info'), [trip]), people = trip.travelers.length
@@ -86,7 +87,7 @@ function Overview({ trip }: { trip: Trip }) {
       })}
       {trip.flight && trip.flight.slices.length > 1 && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{t('Flight back to {x}', { x: city(trip.originId).name })}</button></li>}
     </ol>}
-    <select aria-label={t('Add a destination')} value="" onChange={(e) => { if (e.target.value) run('addDestination', { cityId: e.target.value }) }}><option value="">+ {t('Add a destination')}</option>{cities.toSorted((a, b) => a.name.localeCompare(b.name)).filter((c) => c.id !== trip.originId || trip.road).map((c) => <option key={c.id} value={c.id}>{c.name}, {t(countryName(c.cc))}</option>)}</select>
+    <PlaceSearch label={t('Add a destination')} near={city(trip.stops.at(-1)?.cityId ?? trip.originId)} hide={trip.road ? NONE : [trip.originId]} onPick={([cityId]) => run('addDestination', { cityId })} />
     <Button kind="primary" onClick={() => set({ mode: 'compare' })}>{t('Optimize and compare')}</Button>
   </>
 }

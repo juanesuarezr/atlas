@@ -7,7 +7,7 @@ import { addDays, diffDays } from './time.ts'
 import { defaultLeg, fitNights, freeSlot, itemFromChoice, pickStay, quoteFlights, uid } from './trip.ts'
 import { planStop } from './optimize.ts'
 import { SCHEMA_VERSION, type Cabin, type Choice, type City, type FlightOffer, type Interest, type Mode, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
-import { bundledRates, cities, city, gateway } from './world.ts'
+import { bundledRates, cities, city, foundCities, gateway } from './world.ts'
 
 export type Constraints = {
   intent: 'trip' | 'explore'; originId: string; cityIds: string[]; region?: string; start: string; days: number; travelers: number; children: number
@@ -24,7 +24,8 @@ const COUNTRY: Record<string, [string[], string]> = {
   CA: [['canada'], 'Canada'], PA: [['panama'], 'Panama'], GT: [['guatemala'], 'Guatemala'], BO: [['bolivia'], 'Bolivia'], UY: [['uruguay'], 'Uruguay'], IE: [['ireland', 'irlanda'], 'Ireland'], BE: [['belgium', 'belgica'], 'Belgium'], DK: [['denmark', 'dinamarca'], 'Denmark'], SE: [['sweden', 'suecia'], 'Sweden'], NO: [['norway', 'noruega'], 'Norway'], IS: [['iceland', 'islandia'], 'Iceland'], PL: [['poland', 'polonia'], 'Poland'], HR: [['croatia', 'croacia'], 'Croatia'],
   KE: [['kenya', 'kenia'], 'Kenya'], TZ: [['tanzania'], 'Tanzania'], JO: [['jordan', 'jordania'], 'Jordan'], QA: [['qatar', 'catar'], 'Qatar'], IN: [['india'], 'India'], NP: [['nepal'], 'Nepal'], LK: [['sri lanka'], 'Sri Lanka'], MY: [['malaysia', 'malasia'], 'Malaysia'], LA: [['laos'], 'Laos'], TW: [['taiwan'], 'Taiwan'], HK: [['hong kong sar'], 'Hong Kong'], CN: [['china'], 'China'],
 }
-export const countryName = (cc: string) => COUNTRY[cc]?.[1] ?? cc
+const OTHER = new Intl.DisplayNames('en', { type: 'region' })
+export const countryName = (cc: string) => COUNTRY[cc]?.[1] ?? OTHER.of(cc) ?? cc
 export const REGIONS: Record<string, { words: string[]; cc: string[] }> = {
   Europe: { words: ['europe', 'europa'], cc: ['GB', 'FR', 'ES', 'PT', 'IT', 'CH', 'NL', 'DE', 'AT', 'CZ', 'HU', 'GR', 'TR', 'IE', 'BE', 'DK', 'SE', 'NO', 'IS', 'PL', 'HR'] },
   'Southeast Asia': { words: ['southeast asia', 'sudeste asiatico'], cc: ['TH', 'KH', 'VN', 'SG', 'ID', 'MY', 'LA'] },
@@ -48,7 +49,10 @@ const MONTHS = [['january', 'enero'], ['february', 'febrero'], ['march', 'marzo'
 const NUM: Record<string, number> = { a: 1, an: 1, one: 1, un: 1, una: 1, two: 2, dos: 2, three: 3, tres: 3, four: 4, cuatro: 4, five: 5, cinco: 5, six: 6, seis: 6, seven: 7, siete: 7, eight: 8, ocho: 8, ten: 10, diez: 10, twelve: 12 }
 const N = `(\\d{1,3}|${Object.keys(NUM).join('|')})`
 const num = (s: string) => NUM[s] ?? +s
-const NAMES = () => cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), c.id.replace(/-cr$/, '').replaceAll('-', ' '), ...(ALIAS[c.id] ?? []), ...Object.keys(NEARBY).filter((w) => NEARBY[w] === c.id)].map((w) => ({ id: c.id, w })))
+/** A name and its short form: "Ciudad de Cebú" is also Cebú. */
+const shortNames = (name: string) => { const w = plain(name).trim(); return [...new Set([w, w.replace(/^(?:ciudad de|isla de|islas?|city of|island of) | (?:city|island)$/g, '')])] }
+const NAMES = () => [...BUNDLED, ...foundCities().flatMap((c) => shortNames(c.name).map((w) => ({ id: c.id, w: w.replace(/[^\p{L}\p{N} '-]/gu, '.') })))]
+const BUNDLED = cities.flatMap((c) => [plain(c.name), plain(c.name.split(',')[0]), c.id.replace(/-cr$/, '').replaceAll('-', ' '), ...(ALIAS[c.id] ?? []), ...Object.keys(NEARBY).filter((w) => NEARBY[w] === c.id)].map((w) => ({ id: c.id, w })))
 const isWord = (w: string, text: string) => COMMON_WORDS.has(w) && !new RegExp(`(?<=\\S )\\b${w[0].toUpperCase()}${w.slice(1)}\\b`).test(text)
 /** Every city named in a text already in plain form, in order. `text` is the original, for the capitals. */
 export function findCities(s: string, text: string) {
@@ -98,6 +102,18 @@ function leftovers(s: string, source: string, used: [number, number][], known: R
   }
   // The plain form starts with one added space
   return [...new Set(out.map(([a, b]) => source.slice(a - 1, b - 1)))].slice(0, 6)
+}
+
+/** What a word of the request most likely names, out of the places that share the name. A country is said as such, because only its cities can be planned. */
+export function likelyPlace<T extends { name: string; cc: string; people: number; kind: 'city' | 'island' | 'country' }>(word: string, list: T[], text: string): T | null {
+  const w = plain(word), s = plain(text), same = list.filter((p) => shortNames(p.name).includes(w)), rank = { city: 0, island: 1, country: 2 }
+  const named = same.filter((p) => p.kind !== 'country' && (COUNTRY[p.cc]?.[0] ?? [plain(countryName(p.cc)).replace(/[^\p{L} ]/gu, '.')]).some((x) => new RegExp(`\\b${x}\\b`).test(s)))
+  const country = same.find((p) => p.kind === 'country')
+  if (country && !named.length) return country
+  const [best] = (named.length ? named : same).toSorted((a, b) => rank[a.kind] - rank[b.kind] || b.people - a.people)
+  // Written without a capital it may be any word, so only a large city or an explicit "add" counts
+  const sure = /^\p{Lu}/u.test(word) || new RegExp(`\\b(?:add|include|visit|to|agrega|agregar|anade|incluye|visitar|a)\\s+${w}\\b`).test(s)
+  return best && (named.length > 0 || best.people >= (sure ? 200 : 100_000)) ? best : null
 }
 
 const EVENT = /formula (1|one)|\bf1\b|concert\w*|festival\w*|world cup|marathon|partido/

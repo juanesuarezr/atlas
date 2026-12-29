@@ -1,4 +1,5 @@
 import type { Msg } from '../domain/types.ts'
+import { countryName } from '../domain/planner.ts'
 import es from './es.ts'
 
 export type Lang = 'en' | 'es'
@@ -19,6 +20,8 @@ export function t(text: string, params?: Record<string, string | number>): strin
   if (params?.n === 1) s = s.replace(/(?<=\{n\} )\p{L}+( \p{L}+)?/u, (w) => w.split(' ').map((x) => ONE[x] ?? x).join(' '))
   return params ? s.replace(/\{(\w+)\}/g, (all, k) => (k in params ? String(params[k]) : all)) : s
 }
+/** A country in the language on screen: the wording of the translations, or the one the browser knows. */
+export const country = (cc: string) => { const en = countryName(cc), s = t(en); return s !== en || lang === 'en' ? s : (new Intl.DisplayNames(lang, { type: 'region' }).of(cc) ?? en) }
 /** Parameters named money or money2 hold minor units and are formatted by the caller's currency. */
 export const msg = (m: Msg, money: (minor: number) => string): string => t(m[0], m[1] && Object.fromEntries(Object.entries(m[1]).map(([k, v]) => [k, k.startsWith('money') ? money(+v) : k === 'name' ? t(String(v)) : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? date(v) : v])))
 const locale = () => (lang === 'es' ? 'es-CO' : 'en-GB')

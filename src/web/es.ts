@@ -230,5 +230,15 @@ const es: Record<string, string> = {
   'ferry': 'ferry',
   '1 of your prices needs checking again': '1 de tus precios hay que volver a revisarlo',
   '{n} of your prices need checking again': '{n} de tus precios hay que volver a revisarlos',
+  'ATLAS has no route ready for {x}. Which cities there do you want to visit?': 'ATLAS no tiene una ruta lista para {x}. ¿Qué ciudades de allá quieres visitar?',
+  'Add a city or a whole country': 'Agrega una ciudad o un país entero',
+  'Elsewhere in the world': 'En el resto del mundo',
+  'If it is a place, look for it by name below.': 'Si es un lugar, búscalo abajo por su nombre.',
+  'Looking it up': 'Buscando',
+  'Not understood: {x}. Nothing changed. If it is a place, look for it in Add a destination.': 'No entendí: {x}. Nada cambió. Si es un lugar, búscalo en Agregar un destino.',
+  '{x} is the one in {c}': '{x} es la de {c}',
+  '{x} is the one in {c}. Its costs are borrowed from {y}': '{x} es la de {c}. Sus costos se toman de {y}',
+  'Choose from the guide of {x}': 'Elegir en la guía de {x}',
+  'Costs borrowed from {x}.': 'Costos tomados de {x}.',
 }
 export default es

@@ -2,6 +2,7 @@ import { generateText, isStepCount, tool, type LanguageModel, type ToolSet } fro
 import { cash, COMMANDS, diffTrips, execute, type Ctx, type UiAction } from '../domain/commands.ts'
 import { flightSearchFor, LockedError, PlanError } from '../domain/trip.ts'
 import { Money, type FlightOffer, type Msg, type Rates, type Trip } from '../domain/types.ts'
+import { cityIds } from './anywhere.ts'
 import { record } from './net.ts'
 
 export type AgentEvent =
@@ -45,6 +46,7 @@ export function openSession(input: AgentInput, emit: Emit, search?: Search) {
       const report = (ok: boolean, error?: string) => { const ms = Math.round(performance.now() - t0); emit({ type: 'tool', name, ok, ms, error }); record({ id: 'agent', provider: 'agent', op: name, ms, ok, cached: false, error: ok ? undefined : 'refused' }) }
       try {
         if (name === 'searchFlights' && search && ctx.trip && flightSearchFor(ctx.trip)) ctx.offers = await search(ctx.trip)
+        if (name === 'findCity') { const list = await cityIds(args); report(true); return list }
         const r = execute(name, args, ctx)
         if (r.trip) ctx.trip = r.trip
         if (r.ui && (r.ui.type !== 'focusMap' || moves++ === 0)) emit({ type: 'ui', action: r.ui })

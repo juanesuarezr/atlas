@@ -1,8 +1,9 @@
 import { z } from 'zod'
+import { findCity } from './world.ts'
 
 export const SCHEMA_VERSION = 1
 
-const id = z.string().min(1).max(80)
+const id = z.string().min(1).max(160)
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)), 'Not a real date')
 const httpUrl = z.url({ protocol: /^https?$/ })
 const lat = z.number().min(-90).max(90)
@@ -104,6 +105,7 @@ export const Trip = z.object({
   const ids = new Set(t.stops.map((s) => s.id))
   if (ids.size !== t.stops.length) ctx.addIssue({ code: 'custom', message: 'Duplicate stop ids' })
   if (t.legs.length !== Math.max(0, t.stops.length - 1)) ctx.addIssue({ code: 'custom', message: 'Legs do not match stops' })
+  for (const c of [t.originId, ...t.stops.map((s) => s.cityId)]) if (!findCity(c)) ctx.addIssue({ code: 'custom', message: `Unknown city ${c}` })
   for (const i of t.items) if (!ids.has(i.stopId)) ctx.addIssue({ code: 'custom', message: `Item ${i.id} points to a missing stop` })
 })
 export type Trip = z.infer<typeof Trip>
@@ -114,8 +116,10 @@ export type Msg = [template: string, params?: Record<string, string | number>]
 export type City = {
   id: string; name: string; cc: string; lat: number; lon: number; tz: string; airports: string[]; land: string; tags: string[]
   nights: number; nightly: number; food: number; transit: number; climate: { hi: number; lo: number; wetDays: number }[]
+  /** Set only for a city outside the bundled ones: where its prices are borrowed from. */
+  like?: string
 }
-export type Airport = { name: string; city: string; cc: string; lat: number; lon: number }
+export type Airport = { name: string; city: string; cc: string; lat: number; lon: number; tz: string }
 export type Place = {
   id: string; cityId: string; name: string; description: string; category: string; visitMinutes: number; lat: number; lon: number; rank: number
   hours?: string; website?: string; wheelchair?: string; fee?: string; image?: { url: string; page: string; license: string; artist: string }

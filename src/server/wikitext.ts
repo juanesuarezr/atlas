@@ -24,7 +24,7 @@ export function fields(body: string): Record<string, string> {
   parts.push(body.slice(from))
   return { template: parts[0].trim().toLowerCase(), ...Object.fromEntries(parts.slice(1).flatMap((p) => { const k = p.indexOf('='); return k < 0 ? [] : [[p.slice(0, k).trim().toLowerCase(), p.slice(k + 1).trim()]] })) }
 }
-export const clean = (s: string) => s.replace(/<!--[\s\S]*?-->|<ref[\s\S]*?(<\/ref>|\/>)/g, '').replace(/\{\{\s*(?:\w{3}|convert|km|m|mi|ft)\s*\|([^{}|]*)(\|[^{}]*)?\}\}/gi, '$1').replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\][|]*\|)?([^\][]*)\]\]/g, '$1').replace(/\[https?:\S+\s*([^\]]*)\]/g, '$1').replace(/'{2,}/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[mn]dash;|\s*[\u2013\u2014]\s*/g, (m) => (/^[\u2013\u2014]$/.test(m) ? '-' : ', ')).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+export const clean = (s: string) => s.replace(/<!--[\s\S]*?-->|<ref[\s\S]*?(<\/ref>|\/>)/g, '').replace(/\{\{\s*(?:\w{3}|convert|km|m|mi|ft)\s*\|([^{}|]*)(\|[^{}]*)?\}\}/gi, '$1').replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\][|]*\|)?([^\][]*)\]\]/g, '$1').replace(/\[https?:\S+\s*([^\]]*)\]/g, '$1').replace(/'{2,}/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[mn]dash;|\s*[\u2013\u2014]\s*/g, (m) => (/^[\u2013\u2014]$/.test(m) ? '-' : ', ')).replace(/&(yen|euro|pound|deg|atilde);/gi, (_, e: string) => ({ yen: '¥', euro: '€', pound: '£', deg: '°', atilde: 'ã' })[e.toLowerCase()]!).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/[\s,.;:(]+\S*$/, '')}...`)
 const TOUR = /\b(tours?|guided|excursions?|day trips?|operators?|agency|agencies|charters?|snorkel|diving|dive|rafting|safari|trek(s|king)?|cooking class|boat trips?|cruises?|paraglid|bike rental)\b/i
 
@@ -38,4 +38,12 @@ export function listings(text: string): Listing[] {
       // Checked recently, with a website and a position, is worth more than a long text
       score: (edited ? Math.max(0, +edited.slice(0, 4) - 2014) : 0) + (url ? 4 : 0) + (at ? 3 : 0) + (f.price ? 1 : 0) + Math.min(3, about.length / 120) }]
   })
+}
+
+export const LIMIT: Record<string, number> = { do: 26, eat: 18, drink: 10, sleep: 18, buy: 8 }
+/** The best listings of each kind, once each, with an id. */
+export function chosen<T extends Listing>(all: T[], prefix: string) {
+  const seen = new Set<string>()
+  return Object.keys(LIMIT).flatMap((type) => all.filter((l) => l.type === type && l.text.length > 24 && !seen.has(l.name.toLowerCase()) && !!seen.add(l.name.toLowerCase()))
+    .sort((a, b) => b.score - a.score).slice(0, LIMIT[type])).map((l, i) => ({ ...l, id: `${prefix}-${i}`, score: undefined }) as Omit<T, 'score'> & { id: string })
 }

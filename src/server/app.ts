@@ -14,6 +14,7 @@ import { aiStatus, connect, localAI, model } from './model.ts'
 import { cacheStats, ProviderError, recent } from './net.ts'
 import { forecast, isochrone, IsochroneQuery, matrix, MatrixQuery, rates, route, RouteQuery } from './open.ts'
 import { along, AlongQuery } from './along.ts'
+import { findPlaces, nearbyGuide } from './anywhere.ts'
 import { events } from './events.ts'
 import { departures, TransitQuery } from './transit.ts'
 import { tours } from './viator.ts'
@@ -54,18 +55,20 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
   app.get('/api/status', (c) => { const ai = aiStatus(), version = '0.2.0'; return c.json(site ? { version, public: true, ai: { ...ai, detail: '' }, providers: [], requests: [], cache: { entries: 0, pending: 0 } } : { version, public: false, ai, providers: registry(), requests: recent(), cache: cacheStats() }) })
   app.get('/api/rates', async (c) => c.json(await rates()))
   app.get('/api/weather', async (c) => { const q = z.object({ lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }).parse(c.req.query()); return c.json(await forecast(q.lat, q.lon)) })
+  app.get('/api/places', async (c) => { const q = z.object({ q: z.string().trim().min(2).max(60), language: z.enum(['en', 'es']) }).parse(c.req.query()); return c.json({ places: await findPlaces(q.q, q.language) }) })
+  app.get('/api/guide', async (c) => { const place = findCity(z.string().max(160).parse(c.req.query('city'))); return place ? c.json(await nearbyGuide(place)) : c.json({ error: 'invalid', message: 'Unknown city' }, 400) })
   app.get('/api/tours', async (c) => {
-    const q = z.object({ city: z.string().max(40), currency: z.string().regex(/^[A-Z]{3}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), key = process.env.VIATOR_API_KEY
+    const q = z.object({ city: z.string().max(160), currency: z.string().regex(/^[A-Z]{3}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), key = process.env.VIATOR_API_KEY
     if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
     return c.json({ connected: !!key, tours: key ? await tours({ ...q, place: `${place.name}, ${countryName(place.cc)}` }, key) : [] })
   })
   app.get('/api/stays', async (c) => {
-    const q = z.object({ city: z.string().max(40), from: z.iso.date(), nights: z.coerce.number().int().min(1).max(120), guests: z.coerce.number().int().min(1).max(12), market: z.string().regex(/^[A-Z]{2}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), connected = realPrices()
+    const q = z.object({ city: z.string().max(160), from: z.iso.date(), nights: z.coerce.number().int().min(1).max(120), guests: z.coerce.number().int().min(1).max(12), market: z.string().regex(/^[A-Z]{2}$/), language: z.enum(['en', 'es']) }).parse(c.req.query()), place = findCity(q.city), connected = realPrices()
     if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
     return c.json({ connected, stays: connected ? await trivago({ ...q, city: place }) : [] })
   })
   app.get('/api/events', async (c) => {
-    const day = z.iso.date(), q = z.object({ city: z.string().max(40), from: day, to: day }).parse(c.req.query()), place = findCity(q.city), key = process.env.TICKETMASTER_API_KEY
+    const day = z.iso.date(), q = z.object({ city: z.string().max(160), from: day, to: day }).parse(c.req.query()), place = findCity(q.city), key = process.env.TICKETMASTER_API_KEY
     if (!place) return c.json({ error: 'invalid', message: 'Unknown city' }, 400)
     return c.json({ connected: !!key, events: key ? await events({ ...q, lat: place.lat, lon: place.lon }, key) : [] })
   })

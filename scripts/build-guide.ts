@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { CITIES } from '../data/seed.ts'
-import { listings } from './wikitext.ts'
+import { chosen, LIMIT, listings } from '../src/server/wikitext.ts'
 
 const CACHE = new URL('../.cache/', import.meta.url).pathname, OUT = new URL('../public/guide/', import.meta.url).pathname
 mkdirSync(CACHE, { recursive: true }); mkdirSync(OUT, { recursive: true })
@@ -12,7 +12,6 @@ const TITLE: Record<string, string> = { cartagena: 'Cartagena (Colombia)', 'san-
 // Places whose listings are filed under other articles
 const EXTRA: Record<string, string[]> = { phuket: ['Patong', 'Kata', 'Karon', 'Kamala'], santorini: ['Fira', 'Oia (Greece)', 'Perissa', 'Imerovigli'], 'new-york': ['Financial District', 'SoHo', 'Greenwich Village', 'Chelsea', 'Midtown', 'Theater District', 'Upper West Side', 'Upper East Side', 'Central Park', 'East Village', 'Lower East Side'].map((x) => `Manhattan/${x}`) }
 const known: { cityId: string }[] = JSON.parse(readFileSync(new URL('../data/places.json', import.meta.url), 'utf8'))
-const LIMIT: Record<string, number> = { do: 26, eat: 18, drink: 10, sleep: 18, buy: 8 }
 
 async function get(query: string): Promise<any> {
   const file = CACHE + createHash('sha1').update('wv' + query).digest('hex')
@@ -45,9 +44,7 @@ for (const [id, name] of CITIES) {
     // Sights come from Wikidata, except where it knows too few
     const sparse = known.filter((p) => p.cityId === id).length < 12
     const all = pages.flatMap((p) => listings(p.text).flatMap((l) => (l.type !== 'see' ? [{ ...l, page: p.title }] : sparse ? [{ ...l, type: 'do', page: p.title }] : [])))
-    const seen = new Set<string>()
-    const items = Object.keys(LIMIT).flatMap((type) => all.filter((l) => l.type === type && l.text.length > 24 && !seen.has(l.name.toLowerCase()) && !!seen.add(l.name.toLowerCase()))
-      .sort((a, b) => b.score - a.score).slice(0, LIMIT[type])).map((l, i) => ({ ...l, id: `wv-${id}-${i}`, score: undefined }))
+    const items = chosen(all, `wv-${id}`)
     writeFileSync(`${OUT}${id}.json`, JSON.stringify({ title: main.title, revised: pages.map((p) => p.at).sort().at(-1)!.slice(0, 10), items }))
     console.log(id, main.title, pages.length, Object.fromEntries(Object.keys(LIMIT).map((k) => [k, items.filter((i) => i.type === k).length])), 'tours', items.filter((i) => i.tour).length)
   } catch (e) { console.log('FAILED', id, String(e)) }

@@ -111,7 +111,7 @@ async function images(places: any[]) {
 }
 
 // --- airports
-const parseCsv = (line: string) => [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"|"$/g, ''))
+const parseCsv = (line: string) => [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replaceAll('""', '"'))
 const lines = (await get('https://davidmegginson.github.io/ourairports-data/airports.csv')).split('\n')
 const head = parseCsv(lines[0])
 const wanted = new Set([...HUBS, ...CITIES.flatMap((c) => c[6].split(','))].filter(Boolean))
@@ -122,6 +122,13 @@ for (const l of lines.slice(1)) {
   if (wanted.has(code) || (/^[A-Z]{3}$/.test(code) && c[head.indexOf('type')] === 'large_airport' && c[head.indexOf('scheduled_service')] === 'yes')) airports[code] = { name: c[head.indexOf('name')], city: c[head.indexOf('municipality')], cc: c[head.indexOf('iso_country')], lat: round(+c[head.indexOf('latitude_deg')]), lon: round(+c[head.indexOf('longitude_deg')]) }
 }
 for (const w of wanted) if (!airports[w]) failures.push('airport missing: ' + w)
+// The clock of every airport: the one of its city when bundled, else the zone Open-Meteo gives for its position
+for (const c of CITIES) for (const code of c[6].split(',')) if (airports[code]) airports[code].tz = c[5]
+const unzoned = Object.keys(airports).filter((k) => !airports[k].tz)
+for (let i = 0; i < unzoned.length; i += 100) await tryOr(`airport zones ${i}`, undefined, async () => {
+  const part = unzoned.slice(i, i + 100), rows = JSON.parse(await get(`https://api.open-meteo.com/v1/forecast?latitude=${part.map((k) => airports[k].lat)}&longitude=${part.map((k) => airports[k].lon)}&daily=temperature_2m_max&forecast_days=1&timezone=auto`))
+  rows.forEach((r: { timezone: string }, k: number) => { airports[part[k]].tz = r.timezone })
+})
 
 // OUT lets a long rebuild finish elsewhere before it replaces the data the app is using
 const OUT = process.env.OUT ?? new URL('../data/', import.meta.url).pathname

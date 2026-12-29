@@ -4,20 +4,21 @@ import { diffTrips, execute, fixAll, interpretEdit, LAYERS, UiAction, type AppMo
 import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { mergeById } from '../domain/merge.ts'
-import { countryName, createTrip, editIdeas, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
+import { createTrip, editIdeas, likelyPlace, parseRequest, plain, type Constraints, type ExploreQuery } from '../domain/planner.ts'
 import { demoFlights, invented } from '../domain/providers.ts'
 import { fromLink, toLink } from '../domain/share.ts'
 import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
 import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source, type StayOffer } from '../domain/types.ts'
-import { bundledRates, cities, city } from '../domain/world.ts'
+import { adopt, bundledRates, cities, city } from '../domain/world.ts'
 import type { AgentEvent } from '../server/agent.ts'
+import type { FoundPlace } from '../server/anywhere.ts'
 import type { ProviderReport } from '../server/registry.ts'
 import type { aiStatus } from '../server/model.ts'
 import type { ProviderInfo } from '../server/registry.ts'
 import type { LogEntry } from '../server/net.ts'
-import { date, setLang, t, type Lang } from './i18n.ts'
+import { country, date, setLang, t, type Lang } from './i18n.ts'
 import { addDays } from '../domain/time.ts'
 
 export type Version = { at: string; label: string; trip: Trip }
@@ -246,28 +247,54 @@ export async function ask(text: string, hint: { warm?: boolean; cheapest?: boole
   const s = get()
   return s.status?.ai.ready && !s.offline ? askAgent(text) : askPlanner(text, hint)
 }
+/** Makes a place from a search one ATLAS can plan. Says so and gives null when it cannot. */
+export async function keep(p: FoundPlace): Promise<string | null> {
+  try { return await adopt(p, async (to) => (await api<{ legs: LiveRoad[] }>('route', { points: [p, to].map(({ lat, lon }) => ({ lat, lon })), mode: 'auto' })).legs.some((l) => l.hasFerry)) } catch (e) { say((e as Error).message, { bad: true }); return null }
+}
+/** Looks for the words the reader could not place among the cities of the world. Only those words leave the browser. */
+async function locate(text: string): Promise<{ added: Msg[]; country?: string }> {
+  const s = get(), unread = parseRequest(text, new Date(), HOME, s.currency).unread, added: Msg[] = []
+  let whole: string | undefined
+  if (s.offline || !unread.length) return { added }
+  const look = async (word: string) => { const { places } = await api<{ places: FoundPlace[] }>(`places?q=${encodeURIComponent(word)}&language=${s.lang}`); return likelyPlace(word, places, text) }
+  set({ thinking: true })
+  try {
+    for (const phrase of unread.filter((x) => x.length > 2 && x.length <= 60 && !/\d/.test(x)).slice(0, 4)) {
+      const parts = phrase.split(/\s+/).filter((x) => /^\p{Lu}/u.test(x))
+      let hits = [await look(phrase)]
+      if (!hits[0] && parts.length > 1) hits = await Promise.all(parts.slice(0, 3).map(look))
+      for (const p of hits) {
+        if (p?.kind === 'country') whole = p.name
+        else if (p) { const id = await keep(p), c = id ? city(id) : null; if (c) added.push(c.like ? ['{x} is the one in {c}. Its costs are borrowed from {y}', { x: c.name, c: country(c.cc), y: city(c.like).name }] : ['{x} is the one in {c}', { x: c.name, c: country(c.cc) }]) }
+      }
+    }
+  } catch { /* without the search the words are reported as not used, as always */ } finally { set({ thinking: false }) }
+  return { added, country: whole }
+}
 /** No model: the deterministic reader handles new trips, exploration and simple edits. */
-function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
-  const s = get(), trip = active()
-  const read = trip && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
+async function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
+  const { added, country: whole } = await locate(text), s = get(), trip = active()
+  const read = trip && !whole && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
   if (read) {
     let next = trip, optimize = false
     try { for (const e of read.edits) { if (e.command === 'optimizeItinerary') { optimize = true; continue } next = execute(e.command, e.args, { trip: next, saved: [], rates: s.rates, actor: 'agent' }).trip ?? next } } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }); return }
-    if (next !== trip) set({ proposal: { trip: next, changes: diffTrips(trip, next, s.rates), isNew: false, unread: read.unread }, mode: s.mode === 'explore' ? 'plan' : s.mode })
+    if (next !== trip) set({ proposal: { trip: next, changes: [...diffTrips(trip, next, s.rates), ...added], isNew: false, unread: read.unread }, mode: s.mode === 'explore' ? 'plan' : s.mode })
     else if (read.unread.length) say(t('Not used from your text: {x}', { x: read.unread.join(', ') }), { bad: true })
     if (optimize) set({ mode: 'compare' })
     return
   }
   const c = parseRequest(text, new Date(), trip?.originId ?? HOME, s.currency)
+  c.assumptions.push(...added)
+  if (whole) { c.unread = c.unread.filter((x) => plain(x) !== plain(whole)); c.questions.push(['ATLAS has no route ready for {x}. Which cities there do you want to visit?', { x: whole }]) }
   // With a trip open, only a clear new request may leave it
-  const fresh = c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long')
-  if (trip && !fresh && c.unread.length) return say(t('Not understood: {x}. Nothing changed. ATLAS plans {n} cities, all of them in Explore.', { x: c.unread.join(', '), n: cities.length }), { bad: true, connect: !s.status?.public })
+  const fresh = !!whole || (c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long'))
+  if (trip && !fresh && c.unread.length) return say(t('Not understood: {x}. Nothing changed. If it is a place, look for it in Add a destination.', { x: c.unread.join(', ') }), { bad: true, connect: !s.status?.public })
   if (trip && !fresh) return say(t('That was not understood, so nothing changed. Try: {x}.', { x: editIdeas(trip).map((m) => t(...m)).join(', ') }), { bad: true, connect: !s.status?.public })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
 function tripName(cityIds: string[], days: number) {
-  const places = [...new Set(cityIds.map((x) => t(countryName(city(x).cc))))], ends = [cityIds[0], cityIds.at(-1)!].map((x) => city(x).name)
+  const places = [...new Set(cityIds.map((x) => country(city(x).cc)))], ends = [cityIds[0], cityIds.at(-1)!].map((x) => city(x).name)
   return t('{x}, {n} days', { x: places.length > 3 ? ends.join(' → ') : new Intl.ListFormat(get().lang).format(places), n: days }).slice(0, 120)
 }
 export function build(c: Constraints) {

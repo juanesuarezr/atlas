@@ -2,7 +2,6 @@ import { ArrowLeft, Check, ExternalLink, Plus, Star } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { distanceKm } from '../../domain/geo.ts'
 import { appeal } from '../../domain/optimize.ts'
-import { countryName } from '../../domain/planner.ts'
 import { addDays, span } from '../../domain/time.ts'
 import { stopSchedule } from '../../domain/trip.ts'
 import type { Choice, StayOffer } from '../../domain/types.ts'
@@ -10,7 +9,7 @@ import { city, cityPhoto, gateway, places, restaurants } from '../../domain/worl
 import type { Happening } from '../../server/events.ts'
 import type { Tour } from '../../server/viator.ts'
 import { articleUrl, useGuide, type GuideItem } from '../guide.ts'
-import { date, month, num, t } from '../i18n.ts'
+import { country, date, month, num, t } from '../i18n.ts'
 import { api, browse, choose, editDraft, inTrip, run, set, useAtlas, useTrip } from '../store.ts'
 import { Button, cls, Tabs, Tag, useMoney } from '../ui.tsx'
 import { theWorld } from '../world/View.tsx'
@@ -36,17 +35,17 @@ export const Outside = ({ links, note }: { links: Links; note: string }) => <asi
 
 function useEvents(cityId: string, from: string, to: string, wanted: boolean) {
   const [r, setR] = useState<Happening[]>([])
-  useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ events: Happening[] }>(`events?city=${cityId}&from=${from}&to=${to}`, undefined, a.signal).then((x) => setR(x.events)).catch(() => {}); return () => a.abort() }, [cityId, from, to, wanted])
+  useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ events: Happening[] }>(`events?city=${encodeURIComponent(cityId)}&from=${from}&to=${to}`, undefined, a.signal).then((x) => setR(x.events)).catch(() => {}); return () => a.abort() }, [cityId, from, to, wanted])
   return r
 }
 function useTours(cityId: string, wanted: boolean) {
   const currency = useAtlas((s) => s.currency), lang = useAtlas((s) => s.lang), [r, setR] = useState<{ connected: boolean; tours: Tour[]; error?: string } | null>(null)
-  useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ connected: boolean; tours: Tour[] }>(`tours?city=${cityId}&currency=${currency}&language=${lang}`, undefined, a.signal).then(setR).catch((e: Error) => { if (e.name !== 'AbortError') setR({ connected: false, tours: [], error: e.message }) }); return () => a.abort() }, [cityId, wanted, currency, lang])
+  useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ connected: boolean; tours: Tour[] }>(`tours?city=${encodeURIComponent(cityId)}&currency=${currency}&language=${lang}`, undefined, a.signal).then(setR).catch((e: Error) => { if (e.name !== 'AbortError') setR({ connected: false, tours: [], error: e.message }) }); return () => a.abort() }, [cityId, wanted, currency, lang])
   return r
 }
 
 export function useHotels(q: { cityId: string; from: string; nights: number; guests: number; originId: string }, wanted = true) {
-  const lang = useAtlas((s) => s.lang), key = `stays?city=${q.cityId}&from=${q.from}&nights=${q.nights}&guests=${q.guests}&market=${city(q.originId).cc}&language=${lang}`, [r, setR] = useState<{ key: string; connected: boolean; stays: StayOffer[]; error?: string } | null>(null)
+  const lang = useAtlas((s) => s.lang), key = `stays?city=${encodeURIComponent(q.cityId)}&from=${q.from}&nights=${q.nights}&guests=${q.guests}&market=${city(q.originId).cc}&language=${lang}`, [r, setR] = useState<{ key: string; connected: boolean; stays: StayOffer[]; error?: string } | null>(null)
   useEffect(() => { if (!wanted) return; const a = new AbortController(); api<{ connected: boolean; stays: StayOffer[] }>(key, undefined, a.signal).then((x) => setR({ key, ...x })).catch((e: Error) => { if (e.name !== 'AbortError') setR({ key, connected: false, stays: [], error: e.message }) }); return () => a.abort() }, [key, wanted])
   return r?.key === key ? r : null
 }
@@ -56,7 +55,7 @@ export function Market({ cityId }: { cityId: string }) {
   const { request, status } = useAtlas(), trip = useTrip(), { show, about } = useMoney(), guide = useGuide(cityId), [tab, setTab] = useState<Tab>('see'), [cat, setCat] = useState('')
   const c = city(cityId), draft = request!, photo = cityPhoto(cityId), stop = inTrip(trip, cityId), inDraft = draft.cityIds.includes(cityId), rated = useTours(cityId, tab === 'tours')
   const update = (p: Partial<typeof draft>) => editDraft(p)
-  const dates = stop && trip ? stopSchedule(trip).find((x) => x.stop.id === stop.id)! : null, from = dates?.arrive ?? draft.start, to = dates?.depart ?? addDays(from, c.nights), links = searchLinks(`${c.name}, ${t(countryName(c.cc))}`, from, to, draft.travelers)
+  const dates = stop && trip ? stopSchedule(trip).find((x) => x.stop.id === stop.id)! : null, from = dates?.arrive ?? draft.start, to = dates?.depart ?? addDays(from, c.nights), links = searchLinks(`${c.name}, ${country(c.cc)}`, from, to, draft.travelers)
   const shows = useEvents(cityId, from, to, tab === 'tours'), hotels = useHotels({ cityId, from, nights: dates?.nights || c.nights, guests: draft.travelers + draft.children, originId: draft.originId }, tab === 'sleep'), sky = useForecast(c.lat, c.lon)?.now, k = c.climate[+from.slice(5, 7) - 1]
   const see = useMemo(() => places.filter((p) => p.cityId === cityId).sort((a, b) => appeal(b, draft.interests) - appeal(a, draft.interests)), [cityId, draft.interests]), cats = [...new Set(see.map((p) => p.category))].sort()
   const eat = useMemo(() => restaurants.filter((r) => r.cityId === cityId).sort((a, b) => distanceKm(c, a) - distanceKm(c, b)), [cityId, c])
@@ -71,7 +70,7 @@ export function Market({ cityId }: { cityId: string }) {
   return <div className="panel-body market">
     <Button kind="plain" className="back" onClick={browse}><ArrowLeft size={16} aria-hidden /> {t('Destinations')}</Button>
     {photo?.image && <figure className="cover"><img src={photo.image.url} alt={photo.name} /><figcaption>{photo.name}. <a href={photo.image.page} target="_blank" rel="noopener noreferrer">{photo.image.artist}, {photo.image.license}</a></figcaption></figure>}
-    <header><h2>{c.name}</h2><p className="hint">{t(countryName(c.cc))}. {t('Usually {n} nights', { n: c.nights })}. {t('About {x} a day per person, stay included', { x: about({ amount: Math.round((c.nightly * 0.45 + c.food + c.transit) * 100), currency: 'USD' }) })} <Tag type="estimated" />{k && <><br />{t('Usually {a}° / {b}° in {m}, about {n} wet days', { m: month(from), a: Math.round(k.hi), b: Math.round(k.lo), n: k.wetDays })}{sky && `. ${t('Now {n}°', { n: Math.round(sky.temp) })}`}</>}</p></header>
+    <header><h2>{c.name}</h2><p className="hint">{country(c.cc)}. {t('Usually {n} nights', { n: c.nights })}. {t('About {x} a day per person, stay included', { x: about({ amount: Math.round((c.nightly * 0.45 + c.food + c.transit) * 100), currency: 'USD' }) })} <Tag type="estimated" />{c.like && ` ${t('Costs borrowed from {x}.', { x: city(c.like).name })}`}{k && <><br />{t('Usually {a}° / {b}° in {m}, about {n} wet days', { m: month(from), a: Math.round(k.hi), b: Math.round(k.lo), n: k.wetDays })}{sky && `. ${t('Now {n}°', { n: Math.round(sky.temp) })}`}</>}</p></header>
     {stop && !inDraft ? <p className="good row"><Check size={16} aria-hidden /> {t('In {x}', { x: trip!.name })}</p> : <div className="row">
       <Button kind={inDraft ? 'quiet' : 'primary'} aria-pressed={inDraft} onClick={() => editDraft(inDraft ? { cityIds: draft.cityIds.filter((x) => x !== cityId), picks: draft.picks?.filter((p) => p.cityId !== cityId) } : { cityIds: [...draft.cityIds, cityId].slice(0, 9) })}>{inDraft ? <Check size={15} aria-hidden /> : <Plus size={15} aria-hidden />} {inDraft ? t('In your route') : t('Add to my route')}</Button>
       {trip && !inDraft && <Button onClick={() => run('addDestination', { cityId })}>{t('Add to {x}', { x: trip.name })}</Button>}</div>}

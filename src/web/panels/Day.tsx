@@ -6,11 +6,11 @@ import { appeal } from '../../domain/optimize.ts'
 import { addDays, clock, openOn, span, weekday, zonedToUtc } from '../../domain/time.ts'
 import { conflicts, dayItems, drierDay, hops, itemFrom, patchItem, stopSchedule, uid } from '../../domain/trip.ts'
 import type { Item, Place, Restaurant, Trip } from '../../domain/types.ts'
-import { placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
+import { isSpot, placeById, places, restaurantById, restaurants } from '../../domain/world.ts'
 import type { Forecast } from '../../server/open.ts'
 import type { Departures } from '../../server/transit.ts'
 import { date, t, time } from '../i18n.ts'
-import { api, commit, patch, run, say, set, useAtlas } from '../store.ts'
+import { api, commit, patch, run, say, set, useAtlas, visit } from '../store.ts'
 import { theWorld } from '../world/View.tsx'
 import { Button, cls, Icon, safeUrl, Stepper, Tabs, Tag, useMoney } from '../ui.tsx'
 import { Files } from './Files.tsx'
@@ -78,8 +78,8 @@ export function DayView({ trip }: { trip: Trip }) {
       </li>
     })}</ol>
     {day === s.nights && s.until < 1440 && <p className="edge">{t('Leave by {x}', { x: clock(Math.max(0, s.until)) })}</p>}
-    <div className="row"><Button kind="primary" onClick={() => run('planDays', { stopId: s.stop.id })}><Sparkles size={15} aria-hidden /> {t('Fill free time')}</Button><Button disabled={list.length < 2} onClick={() => { const r = run('optimizeDay', { stopId: s.stop.id, day }) as { minutesSaved: number } | undefined; if (r) say(r.minutesSaved > 0 ? t('Reordered: {n} fewer minutes of travel', { n: r.minutesSaved }) : t('This day is already in the best order')) }}><Route size={15} aria-hidden /> {t('Best order')}</Button><Button disabled={!list.length} onClick={() => walk('pedestrian')}><Footprints size={15} aria-hidden /> {t('Real walking route')}</Button><Button disabled={!list.length} onClick={() => walk('bicycle')}><Bike size={15} aria-hidden /> {t('By bike')}</Button></div>
-    <Finder trip={trip} stopId={s.stop.id} day={day} />
+    <div className="row">{isSpot(s.city.id) ? <Button kind="primary" onClick={() => visit(s.city.id)}><Sparkles size={15} aria-hidden /> {t('Choose from the guide of {x}', { x: s.city.name })}</Button> : <Button kind="primary" onClick={() => run('planDays', { stopId: s.stop.id })}><Sparkles size={15} aria-hidden /> {t('Fill free time')}</Button>}<Button disabled={list.length < 2} onClick={() => { const r = run('optimizeDay', { stopId: s.stop.id, day }) as { minutesSaved: number } | undefined; if (r) say(r.minutesSaved > 0 ? t('Reordered: {n} fewer minutes of travel', { n: r.minutesSaved }) : t('This day is already in the best order')) }}><Route size={15} aria-hidden /> {t('Best order')}</Button><Button disabled={!list.length} onClick={() => walk('pedestrian')}><Footprints size={15} aria-hidden /> {t('Real walking route')}</Button><Button disabled={!list.length} onClick={() => walk('bicycle')}><Bike size={15} aria-hidden /> {t('By bike')}</Button></div>
+    <Finder key={s.stop.id} trip={trip} stopId={s.stop.id} day={day} />
   </>
 }
 
@@ -107,7 +107,7 @@ function ItemEditor({ trip, item: i, nights, arrive }: { trip: Trip; item: Item;
 }
 
 function Finder({ trip, stopId, day }: { trip: Trip; stopId: string; day: number }) {
-  const [tab, setTab] = useState<'see' | 'eat' | 'own'>('see'), [cat, setCat] = useState(''), [diet, setDiet] = useState(''), [openNow, setOpenNow] = useState(false), [meal, setMeal] = useState(0), [title, setTitle] = useState('')
+  const [tab, setTab] = useState<'see' | 'eat' | 'own'>(isSpot(trip.stops.find((s) => s.id === stopId)!.cityId) ? 'own' : 'see'), [cat, setCat] = useState(''), [diet, setDiet] = useState(''), [openNow, setOpenNow] = useState(false), [meal, setMeal] = useState(0), [title, setTitle] = useState('')
   const focus = useAtlas((s) => s.focusPlace), stop = trip.stops.find((s) => s.id === stopId)!, used = new Set(trip.items.map((i) => i.placeId)), sched = stopSchedule(trip).find((s) => s.stop.id === stopId)!, wd = weekday(addDays(sched.arrive, day))
   const see = places.filter((p) => p.cityId === stop.cityId && !used.has(p.id)), eat = restaurants.filter((r) => r.cityId === stop.cityId && !used.has(r.id))
   const cats = [...new Set(tab === 'see' ? see.map((p) => p.category) : eat.flatMap((r) => r.cuisine))].sort()
@@ -116,7 +116,7 @@ function Finder({ trip, stopId, day }: { trip: Trip; stopId: string; day: number
   const list = [...found.filter((p) => p.id === focus), ...found.filter((p) => p.id !== focus)].slice(0, 30)
   const own = () => { if (!title.trim()) return; patch({ items: [...trip.items, { ...itemFrom({ id: 'custom', cityId: stop.cityId, name: title.trim(), description: '', category: 'custom', visitMinutes: 60, lat: 0, lon: 0, rank: 1 }, stopId, day, 900), placeId: undefined, lat: undefined, lon: undefined, costBasis: 'unknown' }] }); setTitle('') }
   return <section className="finder" aria-label={t('Find places')}>
-    <Tabs label={t('Find places')} value={tab} options={[['see', t('Things to do')], ['eat', t('Food')], ['own', t('Your own')]]} onChange={(v) => { setTab(v); setCat(''); if (v === 'eat') set((s) => ({ layers: { ...s.layers, restaurants: true } })) }} />
+    {!isSpot(stop.cityId) && <Tabs label={t('Find places')} value={tab} options={[['see', t('Things to do')], ['eat', t('Food')], ['own', t('Your own')]]} onChange={(v) => { setTab(v); setCat(''); if (v === 'eat') set((s) => ({ layers: { ...s.layers, restaurants: true } })) }} />}
     {tab === 'own' ? <form className="row" onSubmit={(e) => { e.preventDefault(); own() }}><label className="grow"><span className="sr">{t('Activity name')}</span><input value={title} maxLength={160} placeholder={t('Rest, meet a friend, a booked tour')} onChange={(e) => setTitle(e.target.value)} /></label><Button kind="primary" type="submit" disabled={!title.trim()}>{t('Add at 15:00')}</Button></form> : <>
       <div className="row"><label className="inline"><span className="sr">{tab === 'see' ? t('Category') : t('Cuisine')}</span><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">{tab === 'see' ? t('All categories') : t('All cuisines')}</option>{cats.map((c) => <option key={c} value={c}>{t(c.replaceAll('_', ' '))}</option>)}</select></label>{tab === 'eat' && <label className="inline"><span className="sr">{t('Diet')}</span><select value={diet} onChange={(e) => setDiet(e.target.value)}><option value="">{t('Any diet')}</option>{['vegetarian', 'vegan', 'gluten_free', 'halal', 'kosher'].map((d) => <option key={d} value={d}>{t(d.replace('_', ' '))}</option>)}</select></label>}{tab === 'eat' && <label className="inline"><span className="sr">{t('Meal')}</span><select value={meal} onChange={(e) => setMeal(+e.target.value)}><option value={0}>{t('Any meal')}</option><option value={510}>{t('Breakfast')}</option><option value={780}>{t('Lunch')}</option><option value={1200}>{t('Dinner')}</option></select></label>}<label className="check"><input type="checkbox" checked={openNow} onChange={(e) => setOpenNow(e.target.checked)} />{t('Known open that day')}</label></div>
       {!list.length && <p className="empty">{t('No places match. Clear a filter.')}</p>}

@@ -1,4 +1,4 @@
-import { button, expect, japan, mode, saved, tab, test } from './base.ts'
+import { ask, button, expect, japan, mode, saved, tab, test } from './base.ts'
 
 test('the header is never covered, and prices follow the country of the visitor', async ({ page, browser }) => {
   await page.goto('/'); await mode(page, 'Explore')
@@ -57,4 +57,22 @@ test('the sections explain themselves without a trip, and lead back to the last 
   await japan(page); await button(page, 'Your trips').click(); await button(page, 'Start a new trip').click()
   await mode(page, 'Budget'); await expect(page.locator('.total')).toBeVisible()
   await mode(page, 'Plan'); await expect(page.locator('.stops .stop')).toHaveCount(3)
+})
+
+test('a city ATLAS does not bring is found by name, planned and kept', async ({ page }) => {
+  await page.route('**/api/places?**', (r) => r.fulfill({ json: { places: /q=(nara|Nara)/.test(r.request().url()) ? [{ name: 'Nara', region: 'Nara', cc: 'JP', lat: 34.68505, lon: 135.80486, tz: 'Asia/Tokyo', people: 367353, kind: 'city' }] : [] } }))
+  await page.route('**/api/route', (r) => r.fulfill({ json: { legs: [{ minutes: 50, km: 33, path: [], hasToll: true, hasFerry: false }], source: {} } }))
+  await page.route('**/api/guide?**', (r) => r.fulfill({ json: { title: 'Nara', revised: '2026-01-02', items: [{ id: 'wv-0', type: 'do', name: 'Todai-ji', text: 'Home to a large bronze Buddha.', page: 'Nara', lat: 34.689, lon: 135.8398 }] } }))
+  await page.goto('/')
+  await ask(page, 'From Bogotá to Tokyo and Nara for 10 days with $4,000')
+  await expect(page.locator('.route-draft li')).toHaveCount(2)
+  await expect(page.getByText('Nara is the one in Japan. Its costs are borrowed from')).toBeVisible()
+  await button(page, 'Build this trip').click()
+  await expect(page.locator('.stop-name', { hasText: 'Nara' })).toBeVisible()
+  await page.locator('.stop-name', { hasText: 'Nara' }).click(); await tab(page, 'Days')
+  await button(page, 'Choose from the guide of Nara').click()
+  await button(page, 'Add Todai-ji').click()
+  await expect.poll(async () => (await saved(page)).items.some((i: { title: string }) => i.title === 'Todai-ji')).toBe(true)
+  await page.reload()
+  await expect(page.locator('.stop-name', { hasText: 'Nara' })).toBeVisible()
 })
