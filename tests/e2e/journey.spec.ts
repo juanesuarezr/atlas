@@ -158,7 +158,7 @@ test('a second, unrelated trip: two people around Europe, reordered by hand', as
   expect(await names()).toEqual([first[1], first[0], first[2]])
   await mode(page, 'Budget')
   const before = await total(page)
-  await page.locator('summary', { hasText: 'What if' }).click(); await button(page, 'More: Travellers').click()
+  await tab(page, 'Route'); await page.locator('.dates').click(); await button(page, 'More: Travellers').click(); await tab(page, 'Budget')
   await expect.poll(() => total(page)).toBeGreaterThan(before)
 })
 

@@ -2,13 +2,13 @@ import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { budget } from '../../domain/budget.ts'
 import { major, split } from '../../domain/money.ts'
-import { invented } from '../../domain/providers.ts'
-import { pickStay, uid } from '../../domain/trip.ts'
+import { uid } from '../../domain/trip.ts'
 import { EXPENSE_CATEGORIES, type Expense, type Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { num, t } from '../i18n.ts'
 import { patch, run, say, useAtlas } from '../store.ts'
-import { Button, cls, CurrencyOptions, Icon, Stepper, Tag, Text, useMoney } from '../ui.tsx'
+import { Button, cls, CurrencyOptions, Icon, Tag, Text, useMoney } from '../ui.tsx'
+import { TripTabs } from './Plan.tsx'
 
 export function BudgetView({ trip }: { trip: Trip }) {
   const rates = useAtlas((s) => s.rates), { show, about, units, balance, cur } = useMoney()
@@ -16,9 +16,9 @@ export function BudgetView({ trip }: { trip: Trip }) {
   const [form, setForm] = useState({ label: '', amount: '', currency: cur, category: 'other' as Expense['category'], scope: 'shared' as Expense['scope'], every: 'once' as Expense['every'] })
   const top = b.byCategory[0]?.[1].amount ?? 1, used = Math.min(100, (b.total.amount / Math.max(1, trip.budget.amount)) * 100)
   const addExpense = () => { if (!form.label.trim() || !(+form.amount > 0)) return say('Give the expense a name and an amount.', { bad: true }); patch({ expenses: [...trip.expenses, { id: uid('x'), label: form.label.trim(), category: form.category, amount: major(+form.amount, form.currency), scope: form.scope, every: form.every, paid: false }] }); setForm({ ...form, label: '', amount: '' }) }
-  const tier = (n: 1 | 2 | 3) => patch({ stops: trip.stops.map((s) => (s.locked || (s.stay && !invented(s.stay)) ? s : { ...s, stay: pickStay(trip, s.cityId, n) })) })
   const level = trip.stops.length ? Math.round(trip.stops.reduce((s, x) => s + (x.stay?.comfort ?? 3), 0) / trip.stops.length) : 3
   return <div className="panel-body">
+    <TripTabs trip={trip} />
     <h2>{t('Budget')}</h2>
     <dl className="total">
       <div><dt><label htmlFor="limit">{t('Your budget')}</label></dt><dd><input id="limit" className="mono" inputMode="numeric" autoComplete="off" key={`${trip.budget.amount}${cur}`} defaultValue={num(units(trip.budget))} onFocus={(e) => e.target.select()} onBlur={(e) => { const v = +e.target.value.replace(/[.,]\d{1,2}$/, '').replace(/\D/g, ''); if (v > 0 && v !== units(trip.budget)) patch({ budget: major(v, cur) }); else e.target.value = num(units(trip.budget)) }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></dd></div>
@@ -36,17 +36,11 @@ export function BudgetView({ trip }: { trip: Trip }) {
     </details>
     {!!b.unknowns.length && <><h3>{t('Not in the total')}</h3><ul className="unknown">{b.unknowns.map((u, i) => <li key={i}><Text m={u} /></li>)}</ul></>}
 
-    <details className="more"><summary>{t('What if')}</summary>
-    <div className="form">
-      <div className="field"><span>{t('Travellers')}</span><Stepper label={t('Travellers')} value={trip.travelers.length} min={1} max={12} onChange={(travelers) => run('updateTripConstraints', { travelers })} /></div>
-      <div className="field"><span>{t('Days')}</span><Stepper label={t('Days')} value={trip.days} min={Math.max(2, trip.stops.length + 1)} max={120} onChange={(days) => run('updateTripConstraints', { days })} /></div>
-      <label>{t('Leaving')}<input type="date" value={trip.start} onChange={(e) => e.target.value && run('updateTripConstraints', { start: e.target.value })} /></label>
-      <label>{t('Stay level')}<select value={level <= 2 ? 1 : level === 3 ? 2 : 3} onChange={(e) => tier(+e.target.value as 1)}><option value={1}>{t('Simple')}</option><option value={2}>{t('Comfortable')}</option><option value={3}>{t('Upscale')}</option></select></label>
-    </div>
+    <details className="more"><summary>{t('Adjust the estimate')}</summary>
+    <label>{t('Stay level')}<select value={level <= 2 ? 'simple' : level === 3 ? 'comfortable' : 'upscale'} onChange={(e) => run('updateTripConstraints', { stays: e.target.value })}><option value="simple">{t('Simple')}</option><option value="comfortable">{t('Comfortable')}</option><option value="upscale">{t('Upscale')}</option></select></label>
     <label className="slider">{t('Food allowance')}: <output>{trip.foodLevel}%</output><input type="range" min={50} max={250} step={10} value={trip.foodLevel} onChange={(e) => patch({ foodLevel: +e.target.value })} /></label>
     <label className="slider">{t('Contingency')}: <output>{trip.contingencyPct}%</output><input type="range" min={0} max={25} value={trip.contingencyPct} onChange={(e) => patch({ contingencyPct: +e.target.value })} /></label>
     <label className="check"><input type="checkbox" checked={trip.budgetStrict} onChange={(e) => patch({ budgetStrict: e.target.checked })} />{t('Never exceed the budget')}</label>
-    <p className="hint">{t('Changing dates, days or travellers estimates the flight again. A price you saved yourself stays until you remove it.')}</p>
     </details>
     <details className="more"><summary>{t('Every line')}</summary>
     <ul className="lines">{b.lines.filter((l) => !l.unknown || l.money.amount).map((l) => <li key={l.id}><label className="check"><input type="checkbox" checked={l.paid} disabled={l.id.startsWith('x-')} onChange={() => patch({ paid: l.paid ? trip.paid.filter((x) => x !== l.id) : [...trip.paid, l.id] })} /><span className="sr">{t('Paid')}: </span><span><Text m={l.label} /><small>{t(l.category)}</small></span></label><Tag type={l.dataType} /><b className="mono">{show(l.money, true)}</b>{l.id.startsWith('x-') && <Icon label={t('Remove {x}', { x: l.label[0] })} onClick={() => patch({ expenses: trip.expenses.filter((e) => `x-${e.id}` !== l.id) })}><Trash2 size={14} /></Icon>}</li>)}</ul>

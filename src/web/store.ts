@@ -199,7 +199,7 @@ export const onPerform = (f: Performer) => { performer = f }
 export function perform(action: unknown) {
   const a = UiAction.safeParse(action)
   if (!a.success) return
-  if (a.data.type === 'openView') { const { mode, panel, stopId } = a.data; set({ mode, ...(panel ? { panel, focusPlace: null, stopId: stopId ?? null } : {}) }) }
+  if (a.data.type === 'openView') { const { panel, stopId } = a.data, mode = panel === 'prepare' ? 'travel' : a.data.mode; set({ mode, ...(panel ? { panel, focusPlace: null, stopId: stopId ?? null } : {}) }) }
   else if (a.data.type === 'selectMapLayer') { const { layer, visible } = a.data; set((s) => ({ layers: { ...s.layers, [layer]: visible } })) }
   else if (a.data.type === 'highlightRoute') set({ highlight: a.data.target })
   performer(a.data)
@@ -329,6 +329,21 @@ async function askAgent(text: string) {
       }
     }
   } catch (e) { update((x) => ({ ...x, text: (e as Error).name === 'AbortError' ? 'Stopped. Your trip was not changed.' : 'The AI agent could not be reached. Your trip was not changed.' })) } finally { set({ thinking: false }) }
+}
+/** Tries a change on top of what is already being considered. The saved trip stays as it is until someone applies it. */
+export function consider(command: CommandName, args: Record<string, unknown>) {
+  const s = get(), trip = active(), base = s.proposal && !s.proposal.isNew ? s.proposal.trip : trip
+  if (!trip || !base) return
+  try { const next = execute(command, args, { trip: base, saved: [], rates: s.rates, actor: 'user' }).trip; if (next) set({ proposal: { trip: next, changes: diffTrips(trip, next, s.rates), isNew: false } }) } catch (e) { say(readable(e) ?? 'Something went wrong and nothing was changed.', { bad: true }) }
+}
+/** Puts what is being considered beside the open trip, to compare them. */
+export function keepScenario() {
+  const s = get(), trip = active(), p = s.proposal
+  if (!trip || !p) return
+  const group = Object.values(s.trips).filter((x) => x.groupId === trip.groupId)
+  if (group.length > 4) return say('Five scenarios are the most that fit. Delete one first.', { bad: true })
+  duplicate(p.trip, `${trip.name.replace(/ · [^·]*$/, '')} · ${t('option')} ${group.length + 1}`)
+  set({ proposal: null, mode: 'compare', front: 'panel' })
 }
 /** The only path from a proposal to the saved trip, and only a person can take it. */
 export function approve() {

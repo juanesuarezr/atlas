@@ -12,7 +12,8 @@ test('no automatic accessibility failures on any screen', async ({ page }) => {
   await mode(page, 'Explore'); await expect(page.locator('.cards li').first()).toBeVisible(); await audit(page, 'explore')
   await page.locator('.cards button').first().click(); for (const x of ['What to do', 'Tours', 'Food', 'Getting there']) { await button(page, x).click(); await audit(page, `city, ${x}`) }
   await japan(page); await audit(page, 'route'); await page.locator('.stop-name').first().click(); await audit(page, 'route, open stop')
-  for (const x of ['Flights', 'Stays', 'Days', 'Prepare']) { await tab(page, x); await page.waitForTimeout(600); await audit(page, x) }
+  for (const x of ['Flights', 'Stays', 'Days']) { await tab(page, x); await page.waitForTimeout(600); await audit(page, x) }
+  await mode(page, 'Before you go'); await audit(page, 'prepare')
   await mode(page, 'Compare'); await button(page, 'Find better versions').click(); await button(page, 'Keep as a scenario').first().click(); await audit(page, 'compare')
   await mode(page, 'Budget'); await audit(page, 'budget'); for (const x of await page.locator('.more > summary').all()) await x.click(); await audit(page, 'budget, everything open'); await mode(page, 'Travel'); await audit(page, 'travel')
   await button(page, 'Settings and connections').click(); await page.waitForTimeout(500); await audit(page, 'settings'); await page.keyboard.press('Escape')

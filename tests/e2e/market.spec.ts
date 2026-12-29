@@ -44,16 +44,16 @@ test('a ready route between countries can be opened, and its departures chosen',
 
 test('a booking file stays with the activity in this browser', async ({ page }) => {
   await page.goto('/'); await mode(page, 'Explore'); await button(page, 'Routes between countries').click(); await page.locator('.routes button').first().click(); await button(page, 'Build this trip').click()
-  await tab(page, 'Prepare')
+  await mode(page, 'Before you go')
   await page.locator('.files input[type=file]').setInputFiles({ name: 'hotel.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
   await expect(page.getByRole('button', { name: 'hotel.pdf', exact: true })).toBeVisible()
   await page.locator('.files input[type=file]').setInputFiles({ name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') })
   await expect(page.getByRole('alert')).toContainText('PDF or an image')
-  await saved(page); await page.reload(); await tab(page, 'Prepare'); await expect(page.getByRole('button', { name: 'hotel.pdf', exact: true })).toBeVisible()
+  await saved(page); await page.reload(); await mode(page, 'Before you go'); await expect(page.getByRole('button', { name: 'hotel.pdf', exact: true })).toBeVisible()
 })
 
 test('the sections explain themselves without a trip, and lead back to the last one', async ({ page }) => {
-  await page.goto('/'); await mode(page, 'Budget'); await expect(page.locator('.notice')).toContainText('You have no trip yet')
+  await page.goto('/'); await mode(page, 'Plan'); await expect(page.locator('.notice')).toContainText('You have no trip yet')
   await japan(page); await button(page, 'Your trips').click(); await button(page, 'Start a new trip').click()
   await mode(page, 'Budget'); await expect(page.locator('.total')).toBeVisible()
   await mode(page, 'Plan'); await expect(page.locator('.stops .stop')).toHaveCount(3)
@@ -75,4 +75,19 @@ test('a city ATLAS does not bring is found by name, planned and kept', async ({ 
   await expect.poll(async () => (await saved(page)).items.some((i: { title: string }) => i.title === 'Todai-ji')).toBe(true)
   await page.reload()
   await expect(page.locator('.stop-name', { hasText: 'Nara' })).toBeVisible()
+})
+
+test('what if adds up without touching the saved trip, and can be kept to compare', async ({ page }) => {
+  await japan(page); await saved(page); const before = JSON.stringify(await saved(page))
+  await mode(page, 'Compare'); await button(page, 'One more traveller').click(); await button(page, 'A week later').click()
+  const box = page.locator('.proposal'); await expect(box).toContainText('Dates:'); await expect(box).toContainText('1 travellers becomes 2')
+  expect(JSON.stringify(await saved(page))).toBe(before)
+  await button(page, 'Keep as a scenario').click(); await expect(box).toBeHidden(); await expect(page.locator('.mode-compare thead th')).toHaveCount(3)
+})
+
+test('a late flight during the trip becomes a proposal, and the plan waits for a yes', async ({ page }) => {
+  await japan(page); const before = (await saved(page)).flight
+  await mode(page, 'Travel'); await button(page, 'Something changed?').click(); await page.getByLabel('It is late by').selectOption('1440'); await button(page, 'See the new plan').click()
+  await expect(page.locator('.proposal')).toContainText('lands on'); expect((await saved(page)).flight).toEqual(before)
+  await button(page, 'Apply').click(); await expect.poll(async () => (await saved(page)).flight.slices[0].segments[0].depart).not.toBe(before.slices[0].segments[0].depart)
 })

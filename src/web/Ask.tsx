@@ -5,7 +5,7 @@ import { city } from '../domain/world.ts'
 import type { Msg, Trip } from '../domain/types.ts'
 import { format } from '../domain/money.ts'
 import { moneyLocale, t } from './i18n.ts'
-import { approve, ask, browse, set, stopAgent, useAtlas, useTrip } from './store.ts'
+import { approve, ask, browse, keepScenario, set, stopAgent, useAtlas, useTrip } from './store.ts'
 import { Button, cls, Text } from './ui.tsx'
 
 /** What the agent is doing, said once and only while it works. */
@@ -20,7 +20,7 @@ export function Ask({ welcome }: { welcome: boolean }) {
   useEffect(() => { const l = log.current, q = l?.querySelectorAll<HTMLElement>('.user'); if (l && q?.length) l.scrollTo({ top: q[q.length - 1].offsetTop - l.offsetTop - 13 }) }, [chat, open])
   return <section className={cls('ask-bar', welcome && 'welcome')} aria-label={t('Ask ATLAS')}>
     {welcome && <h1>{t('Where do you want to go?')}</h1>}
-    {proposal && <div className="proposal" role="status"><strong>{proposal.shared ? t('Someone shared this trip with you') : proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? summary(proposal.trip) : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul>{!!proposal.unread?.length && <p className="bad">{t('Not used from your text: {x}', { x: proposal.unread.join(', ') })}</p>}<div className="row"><Button kind="primary" onClick={approve}>{proposal.shared ? t('Save to my trips') : t('Apply')}</Button><Button onClick={() => set({ proposal: null, front: 'panel' })}>{t('Discard')}</Button></div></div>}
+    {proposal && <div className="proposal" role="status"><strong>{proposal.shared ? t('Someone shared this trip with you') : proposal.isNew ? t('A new trip is ready to review') : t('Proposed changes')}</strong><ul>{(proposal.isNew ? summary(proposal.trip) : proposal.changes).slice(0, 8).map((m, i) => <li key={i}><Text m={m} /></li>)}{!proposal.isNew && !proposal.changes.length && <li>{t('Nothing visible changes')}</li>}</ul>{!!proposal.unread?.length && <p className="bad">{t('Not used from your text: {x}', { x: proposal.unread.join(', ') })}</p>}<div className="row"><Button kind="primary" onClick={approve}>{proposal.shared ? t('Save to my trips') : t('Apply')}</Button>{!proposal.isNew && <Button onClick={keepScenario}>{t('Keep as a scenario')}</Button>}<Button onClick={() => set({ proposal: null, front: 'panel' })}>{t('Discard')}</Button></div></div>}
     {open && !!chat.length && <div className="chat" ref={log} aria-live="polite">{chat.slice(-8).map((m) => <div key={m.id} className={m.role}>{m.role === 'user' ? <p>{m.text}</p> : (m.text ? <p>{t(m.text)}</p> : <p className="loading">{t(m.tools.length ? DOING.find(([r]) => r.test(m.tools.at(-1)!.name))![1] : 'Working')}</p>)}</div>)}<Button className="close" onClick={() => setOpen(false)}>{t('Hide')}</Button></div>}
     <form onSubmit={(e) => { e.preventDefault(); send(text) }}>
       <label className="sr" htmlFor="ask">{t('Describe a trip or a change')}</label>

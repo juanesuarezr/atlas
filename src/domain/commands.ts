@@ -2,11 +2,11 @@ import { z } from 'zod'
 import { budget } from './budget.ts'
 
 import { convert, digits, major } from './money.ts'
-import { addDays, clock, span } from './time.ts'
+import { addDays, clock, local, span } from './time.ts'
 import { explain, metrics, optimizeDay, optimizeTrip, planStop, appeal, settle, type Alternative } from './optimize.ts'
 import { createTrip, explore, findCities, parseRequest, plain, REGIONS } from './planner.ts'
 import { connections, demoStays, invented, rank, RANKINGS, totalMinutes } from './providers.ts'
-import { addStop, approxHop, conflicts, dayItems, delay, fitNights, flightTerms, freeSlot, itemFrom, itemFromChoice, legOptions, LockedError, moveStop, patchItem, patchStop, PlanError, quoteFlights, releg, removeItem, removeStop, setLeg, stopSchedule, swapDays, uid } from './trip.ts'
+import { addStop, approxHop, conflicts, dayItems, delay, fitNights, flightTerms, freeSlot, itemFrom, itemFromChoice, legOptions, LockedError, moveStop, patchItem, patchStop, pickStay, PlanError, quoteFlights, releg, removeItem, removeStop, setLeg, stopSchedule, swapDays, uid } from './trip.ts'
 import { Cabin, INTERESTS, Mode, Choice, type FlightOffer, type Item, type Money, type Msg, type Rates, type Trip } from './types.ts'
 import { airportsNear, cities, city, findCity, placeById, places, restaurantById, restaurants } from './world.ts'
 
@@ -63,12 +63,13 @@ export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
   const shared = (t: Trip, o: Trip) => t.stops.filter((s) => o.stops.some((x) => x.id === s.id)).map((s) => s.id).join()
   if (shared(a, b) !== shared(b, a)) out.push(['New order: {order}', { order: b.stops.map((s) => name(s.cityId)).join(' → ') }])
   if (a.flight?.id !== b.flight?.id) out.push(b.flight ? ['Changes the flight to {route}', { route: b.flight.slices.map((s) => [s.segments[0].from, ...s.segments.map((g) => g.to)].join(' ')).join(' / ') }] : ['Removes the flight'])
+  else for (const [i, s] of (b.flight?.slices ?? []).entries()) { const g = s.segments.at(-1)!, tz = i ? city(b.originId).tz : b.stops[0] && city(b.stops[0].cityId).tz, at = tz && local(g.arrive, tz); if (at && g.arrive !== a.flight!.slices[i]?.segments.at(-1)!.arrive) out.push(['The flight to {to} lands on {d} at {time}', { to: g.to, d: at.date, time: clock(at.minutes) }]) }
   for (const i of b.items) { const o = a.items.find((x) => x.id === i.id); if (!o) out.push(['Adds {item}', { item: i.title }]); else if (o.day !== i.day || o.start !== i.start) out.push(['Moves {item} to day {d}, {time}', { item: i.title, d: i.day + 1, time: clock(i.start) }]) }
   for (const i of a.items) if (!b.items.some((x) => x.id === i.id)) out.push(['Removes {item}', { item: i.title }])
   if (a.travelers.length !== b.travelers.length) out.push(['{a} travellers becomes {b}', { a: a.travelers.length, b: b.travelers.length }])
   if (a.start !== b.start || a.days !== b.days) out.push(['Dates: {start}, {n} days', { start: b.start, n: b.days }])
   if (a.budget.currency === b.budget.currency && a.budget.amount !== b.budget.amount) out.push(['Budget goes from {money} to {money2}', { money: `${a.budget.amount}`, money2: `${b.budget.amount}` }])
-  for (const [i, l] of b.legs.entries()) { const o = a.legs[a.stops.findIndex((s, k) => s.id === b.stops[i].id && a.stops[k + 1]?.id === b.stops[i + 1].id)]; if (o && o.mode !== l.mode) out.push(['{a} to {b}: by {name}', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), name: { train: 'train', bus: 'bus', drive: 'car', flight: 'plane', ferry: 'ferry' }[l.mode] }]) }
+  for (const [i, l] of b.legs.entries()) { const o = a.legs[a.stops.findIndex((s, k) => s.id === b.stops[i].id && a.stops[k + 1]?.id === b.stops[i + 1].id)]; if (o && o.mode === l.mode && o.minutes !== l.minutes) out.push([l.minutes > o.minutes ? '{a} to {b}: {x} longer' : '{a} to {b}: {x} shorter', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), x: span(Math.abs(l.minutes - o.minutes)) }]); else if (o && o.mode !== l.mode) out.push(['{a} to {b}: by {name}', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), name: { train: 'train', bus: 'bus', drive: 'car', flight: 'plane', ferry: 'ferry' }[l.mode] }]) }
   const ma = metrics(a, rates), mb = metrics(b, rates), hours = Math.round((mb.minutes - ma.minutes) / 60), left = mb.conflicts - ma.conflicts
   const old = conflicts(b).filter((c) => c.id.startsWith('price-') && !conflicts(a).some((x) => x.id === c.id)).length
   if (old) out.push([old === 1 ? '1 of your prices needs checking again' : '{n} of your prices need checking again', { n: old }])
@@ -82,6 +83,7 @@ const constraints = z.object({
   budget: z.number().positive().max(1e12).optional().describe('New total in whole units of the trip currency: 4000 means $4,000'), strict: z.boolean().optional(), days: z.number().int().min(1).max(180).optional(), start: z.iso.date().optional(), travelers: z.number().int().min(1).max(12).optional(),
   interests: z.array(z.enum(INTERESTS)).optional(), stepFree: z.boolean().optional(), cabin: Cabin.optional(), returnHome: z.boolean().optional().describe('false for a one-way trip'), foodLevel: z.number().int().min(50).max(300).optional().describe('Daily food allowance in percent of the city average'), contingencyPct: z.number().int().min(0).max(50).optional(), originId: cityId.optional(),
   prefer: z.enum(['train', 'bus', 'ferry', 'any']).optional().describe('Preferred way between cities, used wherever it exists'),
+  stays: z.enum(['simple', 'comfortable', 'upscale']).optional().describe('Level of the estimated stays. Places the traveller chose are kept'),
   airport: z.object({ cityId, code: z.string().regex(/^[A-Z]{3}$/) }).optional().describe('Use another airport for one city'),
 })
 /** Keeps the fare family the traveller had chosen when dates, party or cities change. */
@@ -168,6 +170,7 @@ export const COMMANDS = {
     if (a.travelers && a.travelers !== t.travelers.length) next.travelers = Array.from({ length: a.travelers }, (_, i) => t.travelers[i] ?? { id: uid('p'), name: `Traveller ${i + 1}`, type: 'adult' })
     if (a.airport) { const c = findCity(a.airport.cityId); if (!c || !airportsNear(c).some((x) => x.code === a.airport!.code)) throw new PlanError('That airport does not serve this city'); next.airports = { ...t.airports, [c.id]: a.airport.code } }
     const reprices = !!a.airport || next.days !== t.days || next.start !== t.start || next.cabin !== t.cabin || next.returnHome !== t.returnHome || next.originId !== t.originId || next.travelers.length !== t.travelers.length
+    if (a.stays) next = { ...next, stops: next.stops.map((s) => (s.locked || (s.stay && !invented(s.stay)) ? s : { ...s, stay: pickStay(next, s.cityId, ({ simple: 1, comfortable: 2, upscale: 3 } as const)[a.stays!]) })) }
     if (a.prefer) next = releg({ ...next, prefer: a.prefer === 'any' ? undefined : a.prefer })
     if (reprices && t.stops.length) next = t.flightLocked || !t.flight ? fitNights(next) : requote(next)
     return { trip: next, result: 'Updated' }
@@ -238,4 +241,21 @@ export function interpretEdit(textIn: string, ctx: Ctx, currency = 'USD'): Edits
   if (Object.keys(change).length) out.push({ command: 'updateTripConstraints', args: change })
   if (/optimi|cheaper|faster|mas barato/.test(s)) out.push({ command: 'optimizeItinerary', args: {} })
   return out.length ? { edits: out, unread } : null
+}
+
+// ---------------------------------------------------------------- what if
+export type WhatIf = { label: Msg; command: CommandName; args: Record<string, unknown> }
+/** Questions worth asking about this trip. Each one is a command, so asking never changes the saved trip. */
+export function whatIfs(t: Trip): WhatIf[] {
+  const set = (label: Msg, args: z.input<typeof constraints>): WhatIf => ({ label, command: 'updateTripConstraints', args }), n = t.travelers.length, min = t.stops.length + 1
+  const estimated = t.stops.filter((s) => invented(s.stay)), level = estimated.reduce((s, x) => s + x.stay!.comfort, 0) / Math.max(1, estimated.length)
+  return [
+    ...(n < 12 ? [set(['One more traveller'], { travelers: n + 1 })] : []), ...(n > 1 ? [set(['One traveller less'], { travelers: n - 1 })] : []),
+    ...(t.days < 118 ? [set(['Two more days'], { days: t.days + 2 })] : []), ...(t.days - 2 >= min ? [set(['Two days less'], { days: t.days - 2 })] : []),
+    set(['A week later'], { start: addDays(t.start, 7) }),
+    ...(t.budget.amount ? [set(['Budget 10% higher'], { budget: Math.round((t.budget.amount * 1.1) / 10 ** digits(t.budget.currency)) })] : []),
+    ...(!t.road && releg({ ...t, prefer: 'train' }).legs.some((l, i) => l.mode !== t.legs[i].mode) ? [set(['By train'], { prefer: 'train' })] : []),
+    ...(estimated.length && level > 2 ? [set(['Simple stays'], { stays: 'simple' })] : []), ...(estimated.length && level < 4 ? [set(['Upscale stays'], { stays: 'upscale' })] : []),
+    ...(t.stops.length > 1 ? t.stops.filter((s) => !s.locked).map((s): WhatIf => ({ label: ['Without {city}', { city: city(s.cityId).name }], command: 'removeDestination', args: { stopId: s.id } })) : []),
+  ]
 }

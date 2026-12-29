@@ -15,7 +15,6 @@ import { MODE_ICON, MODE_NAME } from './icons.ts'
 import { Ways } from './Ways.tsx'
 import { Flights } from './Flights.tsx'
 import { PlaceSearch } from './Place.tsx'
-import { Prepare } from './Prepare.tsx'
 import { RoadView } from './Road.tsx'
 import { Stays } from './Stays.tsx'
 
@@ -33,11 +32,19 @@ function Attention({ list }: { list: Conflict[] }) {
   </section>
 }
 
+const TABS = [['overview', 'Route'], ['day', 'Days'], ['flights', 'Flights'], ['stay', 'Stays'], ['budget', 'Budget'], ['compare', 'Compare'], ['road', 'Road']] as const
+/** Every part of planning in one row. Budget and Compare are modes of their own because the map changes with them. */
+export function TripTabs({ trip }: { trip: Trip }) {
+  const mode = useAtlas((s) => s.mode), panel = useAtlas((s) => s.panel), now = mode === 'plan' ? panel : mode
+  const go = (p: (typeof TABS)[number][0]) => p === 'budget' || p === 'compare' ? set({ mode: p, stopId: null }) : set({ mode: 'plan', panel: p, focusPlace: null, ...((p === 'stay' || p === 'day') && !useAtlas.getState().stopId && trip.stops[0] ? { stopId: trip.stops[0].id, day: 0 } : {}), ...(p === 'overview' || p === 'flights' || p === 'road' ? { stopId: null } : {}) })
+  return <Tabs label={t('Trip sections')} value={now as (typeof TABS)[number][0]} options={TABS.filter(([v]) => v !== 'road' || trip.road).map(([v, name]) => [v, t(name)])} onChange={go} />
+}
+
 export function Plan({ trip }: { trip: Trip }) {
   const panel = useAtlas((s) => s.panel)
   return (
     <div className="panel-body">
-      <Tabs label={t('Trip sections')} value={panel} options={[['overview', t('Route')], ['flights', t('Flights')], ['stay', t('Stays')], ['day', t('Days')], ...(trip.road ? [['road', t('Road')] as ['road', string]] : []), ['prepare', t('Prepare')]]} onChange={(p) => set({ panel: p, focusPlace: null, ...((p === 'stay' || p === 'day') && !useAtlas.getState().stopId && trip.stops[0] ? { stopId: trip.stops[0].id, day: 0 } : {}), ...(p === 'overview' || p === 'flights' || p === 'road' ? { stopId: null } : {}) })} />
+      <TripTabs trip={trip} />
       {panel === 'overview' && <>
         <div className="hero"><button type="button" className="hero-map" aria-label={t('See the map')} onClick={() => set({ front: 'map' })} /><Button onClick={() => set({ front: 'map' })}><MapIcon size={16} aria-hidden /> {t('See the map')}</Button>{trip.stops.length > 0 && <Button kind="primary" onClick={() => set({ preview: true })}><Play size={14} aria-hidden /> {t('Preview my trip')}</Button>}</div>
         <div className="under"><Overview trip={trip} /></div></>}
@@ -45,19 +52,24 @@ export function Plan({ trip }: { trip: Trip }) {
       {panel === 'stay' && <Stays trip={trip} />}
       {panel === 'day' && <DayView trip={trip} />}
       {panel === 'road' && trip.road && <RoadView trip={trip} />}
-      {panel === 'prepare' && <Prepare trip={trip} />}
     </div>
   )
 }
 
 const NONE: string[] = []
 function Overview({ trip }: { trip: Trip }) {
-  const { about } = useMoney(), rates = useAtlas((s) => s.rates), openId = useAtlas((s) => s.stopId), [way, setWay] = useState<string | null>(null), [view, setView] = useState<'route' | 'calendar'>('route'), [drag, setDrag] = useState<string | null>(null)
+  const { about } = useMoney(), rates = useAtlas((s) => s.rates), openId = useAtlas((s) => s.stopId), [way, setWay] = useState<string | null>(null), [view, setView] = useState<'route' | 'calendar'>('route'), [drag, setDrag] = useState<string | null>(null), [basics, setBasics] = useState(false)
   const sched = useMemo(() => stopSchedule(trip), [trip]), problems = useMemo(() => conflicts(trip).filter((c) => c.severity !== 'info'), [trip]), people = trip.travelers.length
   const drop = (e: DragEvent, to: number) => { e.preventDefault(); if (drag) run('moveDestination', { stopId: drag, position: to }); setDrag(null) }
   return <>
     <header className="trip-head"><div className="row spread"><h2>{trip.name}</h2><span className="row"><Icon label={t('Share by link')} onClick={() => void share(trip)}><Share2 size={18} /></Icon><Icon label={view === 'route' ? t('Calendar') : t('Route')} onClick={() => setView(view === 'route' ? 'calendar' : 'route')}>{view === 'route' ? <CalendarDays size={18} /> : <FileText size={18} />}</Icon></span></div>
-      <p>{date(trip.start)} → {date(days(trip).at(-1)!.date)}, {people === 1 ? t('1 traveller') : t('{n} travellers', { n: people })}, {about(budget(trip, rates).total)}</p></header>
+      <button type="button" className="fold dates" aria-expanded={basics} onClick={() => setBasics(!basics)}>{date(trip.start)} → {date(days(trip).at(-1)!.date)}, {people === 1 ? t('1 traveller') : t('{n} travellers', { n: people })}, {about(budget(trip, rates).total)} <ChevronDown size={15} aria-label={t('Change dates and travellers')} /></button></header>
+    {basics && <div className="form">
+      <div className="field"><span>{t('Travellers')}</span><Stepper label={t('Travellers')} value={people} min={1} max={12} onChange={(travelers) => run('updateTripConstraints', { travelers })} /></div>
+      <div className="field"><span>{t('Days')}</span><Stepper label={t('Days')} value={trip.days} min={Math.max(2, trip.stops.length + 1)} max={120} onChange={(n) => run('updateTripConstraints', { days: n })} /></div>
+      <label>{t('Leaving')}<input type="date" value={trip.start} onChange={(e) => e.target.value && run('updateTripConstraints', { start: e.target.value })} /></label>
+      <p className="hint wide">{t('Changing dates, days or travellers estimates the flight again. A price you saved yourself stays until you remove it.')}</p>
+    </div>}
     <Attention list={problems} />
     {view === 'calendar' ? <Calendar trip={trip} /> : <ol className="stops">
       {trip.flight && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{t('Flight from {x}', { x: city(trip.originId).name })}, {connections(trip.flight) ? t('{n} connections in total', { n: connections(trip.flight) }) : t('nonstop')}</button></li>}
@@ -88,7 +100,7 @@ function Overview({ trip }: { trip: Trip }) {
       {trip.flight && trip.flight.slices.length > 1 && <li className="leg"><Plane size={15} aria-hidden /><button type="button" onClick={() => set({ panel: 'flights', stopId: null })}>{t('Flight back to {x}', { x: city(trip.originId).name })}</button></li>}
     </ol>}
     <PlaceSearch label={t('Add a destination')} near={city(trip.stops.at(-1)?.cityId ?? trip.originId)} hide={trip.road ? NONE : [trip.originId]} onPick={([cityId]) => run('addDestination', { cityId })} />
-    <Button kind="primary" onClick={() => set({ mode: 'compare' })}>{t('Optimize and compare')}</Button>
+    <Button kind="primary" onClick={() => set({ mode: 'compare' })}>{t('Improve this trip')}</Button>
   </>
 }
 const lockStop = (trip: Trip, id: string) => patch({ stops: trip.stops.map((s) => (s.id === id ? { ...s, locked: !s.locked } : s)) })

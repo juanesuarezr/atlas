@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { budget } from '../../src/domain/budget.ts'
-import { diffTrips, execute, fixAll, interpretEdit } from '../../src/domain/commands.ts'
+import { diffTrips, execute, fixAll, interpretEdit, whatIfs } from '../../src/domain/commands.ts'
 import { toIcs } from '../../src/domain/export.ts'
 import { metrics, optimizeTrip, settle } from '../../src/domain/optimize.ts'
 import { parseRequest } from '../../src/domain/planner.ts'
@@ -132,5 +132,31 @@ describe('scenarios', () => {
     const { alternatives } = optimizeTrip(plan('From Bogotá to Madrid, Paris and Rome for 14 days with $9,000'), rates), top = Math.max(...alternatives.map((a) => a.metrics.freeHours)), best = alternatives.find((a) => a.strategy === 'immersive')
     if (best) expect(best.metrics.freeHours).toBe(top)
     for (const a of alternatives) { expect(a.metrics.real).toBe(0); expect(invented(a.trip.flight)).toBe(true) }
+  })
+})
+
+describe('a delay is always said', () => {
+  test('even half an hour that moves nothing else', () => {
+    const t = plan(), say = (target: string) => diffTrips(t, execute('reportDelay', { target, minutes: 30 }, ctx(t)).trip!, rates).map(([m]) => m)
+    expect(say('flight-0')).toContain('The flight to {to} lands on {d} at {time}'); expect(say('flight-1')).toContain('The flight to {to} lands on {d} at {time}')
+    expect(say(`leg-${t.stops[0].id}`)).toContain('{a} to {b}: {x} longer')
+  })
+})
+
+describe('what if', () => {
+  test('every question has an answer, and asking changes nothing', () => {
+    const t = plan(), before = JSON.stringify(t), list = whatIfs(t)
+    expect(list.length).toBeGreaterThan(8)
+    for (const w of list) expect(diffTrips(t, execute(w.command, w.args, ctx(t)).trip!, rates).length, w.label[0]).toBeGreaterThan(0)
+    expect(JSON.stringify(t)).toBe(before)
+  })
+  test('the train is offered only where it would change a connection', () => {
+    const t = plan(), labels = (x: Trip) => whatIfs(x).map((w) => w.label[0])
+    const train = execute('updateTripConstraints', { prefer: 'train' }, ctx(t)).trip!
+    expect(labels(t).includes('By train')).toBe(train.legs.some((l, i) => l.mode !== t.legs[i].mode)); expect(labels(train)).not.toContain('By train')
+  })
+  test('another stay level never replaces the place someone chose', () => {
+    const t = booked(), x = execute('updateTripConstraints', { stays: 'simple' }, ctx(t)).trip!
+    expect(x.stops[0].stay).toEqual(t.stops[0].stay); expect(x.stops[1].stay!.comfort).toBeLessThan(t.stops[1].stay!.comfort)
   })
 })

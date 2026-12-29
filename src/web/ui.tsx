@@ -61,7 +61,9 @@ export function Refine({ active, beside, children }: { active: boolean; beside?:
   return <><div className={cls('refine-bar', !beside && 'alone')}>{beside}<Button className={cls(active && 'some')} aria-expanded={open} onClick={() => setOpen(!open)}><SlidersHorizontal size={16} aria-hidden /> {t('Filters')}</Button></div><div className={cls('refine', open && 'open')}>{children}</div></>
 }
 export function Tabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  return <div className="tabs" role="group" aria-label={label}>{options.map(([v, text]) => <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>)}</div>
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => { const on = bar.current?.querySelector<HTMLElement>('[aria-pressed=true]'); if (on) bar.current!.scrollLeft = on.offsetLeft - bar.current!.offsetLeft - 40 }, [value])
+  return <div className="tabs" role="group" aria-label={label} ref={bar}>{options.map(([v, text]) => <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>)}</div>
 }
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)

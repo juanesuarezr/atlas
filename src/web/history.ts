@@ -5,7 +5,7 @@ type View = Pick<State, (typeof FIELDS)[number]>
 type Entry = { view: View; prev: string | null }
 
 const view = (s: State) => Object.fromEntries(FIELDS.map((k) => [k, s[k]])) as View
-const page = (v: View) => JSON.stringify(v.mode === 'explore' ? ['explore', v.visiting ?? (v.request || v.exploring ? v.request?.intent === 'trip' ? 'draft' : 'browse' : 'start')] : [v.mode, v.activeId, v.mode === 'plan' && v.panel, v.mode === 'plan' && v.panel !== 'overview' && v.stopId])
+const page = (v: View) => JSON.stringify(v.mode === 'explore' ? ['explore', v.visiting ?? (v.request || v.exploring ? v.request?.intent === 'trip' ? 'draft' : 'browse' : 'start')] : [v.mode, v.activeId, (v.mode === 'plan' || (v.mode === 'travel' && v.panel === 'prepare')) && v.panel, v.mode === 'plan' && v.panel !== 'overview' && v.stopId])
 /** What the traveller would call "where I am". Map, list and question are separate screens only on a phone. */
 const where = (v: View) => (v.preview ? 'preview' : page(v) + JSON.stringify([v.settings, v.connecting, v.listing, innerWidth < 860 && v.front]))
 /** Windows over a page. Choosing something in them takes their place, so Back skips them. */

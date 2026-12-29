@@ -1,7 +1,7 @@
-import { Compass, Layers, List, Luggage, Map as MapIcon, Maximize2, MessageSquare, Minus, Mountain, Play, Plus, Redo2, Rotate3d, Scale, Settings as Gear, Undo2, Undo, FolderOpen, Wallet } from 'lucide-react'
+import { Compass, Layers, List, Luggage, Map as MapIcon, Maximize2, MessageSquare, Minus, Mountain, Play, Plus, Redo2, Rotate3d, Settings as Gear, Undo2, Undo, FolderOpen } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { MODES, type AppMode } from '../domain/commands.ts'
+import { type AppMode } from '../domain/commands.ts'
 import { Ask } from './Ask.tsx'
 import { t, tError } from './i18n.ts'
 import { BudgetView } from './panels/Budget.tsx'
@@ -18,7 +18,8 @@ import { Button, cls, CurrencyOptions, Icon, Mark, priceNote } from './ui.tsx'
 import { theWorld, tripPoints, WorldView } from './world/View.tsx'
 
 const MODE: Record<AppMode, string> = { explore: 'Explore', plan: 'Plan', compare: 'Compare', budget: 'Budget', travel: 'Travel' }
-const MODE_ICON = { explore: Compass, plan: MapIcon, compare: Scale, budget: Wallet, travel: Luggage }
+/** The three moments of a trip. Budget and Compare are part of planning. */
+const MOMENTS = [['explore', Compass], ['plan', MapIcon], ['travel', Luggage]] as const
 
 export function App() {
   const s = useAtlas(), trip = useTrip()
@@ -54,7 +55,7 @@ export function App() {
     <WorldView />
     <header className="top">
       <button type="button" className="brand" aria-label={t('ATLAS, start')} onClick={() => set({ mode: 'explore', request: null, exploring: null, visiting: null, stopId: null })}><Mark /><span>ATLAS</span></button>
-      <nav aria-label={t('Modes')}>{MODES.map((m) => { const I = MODE_ICON[m]; return <button type="button" key={m} aria-current={s.mode === m ? 'page' : undefined} className={cls(m !== 'explore' && !trip && !last && 'off')} onClick={() => go(m)}><I size={20} aria-hidden />{t(MODE[m])}</button> })}</nav>
+      <nav aria-label={t('Modes')}>{MOMENTS.map(([m, I]) => <button type="button" key={m} aria-current={s.mode === m || (m === 'plan' && ['compare', 'budget'].includes(s.mode)) ? 'page' : undefined} className={cls(m !== 'explore' && !trip && !last && 'off')} onClick={() => go(m)}><I size={20} aria-hidden />{t(MODE[m])}</button>)}</nav>
       <div className="right">
         <label className="money"><span className="sr">{t('Currency')}</span><select value={s.currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions short /></select></label>
         <button type="button" className="demo-flag" onClick={() => set({ settings: true })} title={t('Estimates by ATLAS until you choose a real price')}>{priceNote(s.mode === 'explore' ? null : trip)}</button>
@@ -84,7 +85,7 @@ export function App() {
       <Icon label={t('Map layers')} aria-expanded={layersOpen} onClick={() => setLayers(!layersOpen)}><Layers size={16} /></Icon>
     </div>}
     {layersOpen && !s.preview && <LayerPanel />}
-    {!s.preview && <footer className="dock">{(s.mode !== 'travel' || !trip) && <Ask welcome={welcome} />}{trip && !welcome && s.mode !== 'explore' && <Ribbon trip={trip} />}</footer>}
+    {!s.preview && <footer className="dock">{(s.mode !== 'travel' || !trip || s.proposal) && <Ask welcome={welcome} />}{trip && !welcome && s.mode !== 'explore' && <Ribbon trip={trip} />}</footer>}
     {s.preview && trip && <Preview trip={trip} />}
     {trip && <Printable trip={trip} />}
     {s.settings && <Settings />}{s.connecting && <Connect />}{s.listing && <Trips onClose={() => set({ listing: false })} />}

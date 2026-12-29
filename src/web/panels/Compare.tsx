@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { diffTrips } from '../../domain/commands.ts'
+import { diffTrips, whatIfs } from '../../domain/commands.ts'
 import { metrics, optimizeTrip, type OptimizeReport, type Weights } from '../../domain/optimize.ts'
 import { invented } from '../../domain/providers.ts'
 import { span } from '../../domain/time.ts'
@@ -9,9 +9,10 @@ import type { Msg, Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import type { CommandName } from '../../domain/commands.ts'
 import { num, t } from '../i18n.ts'
-import { add, commit, duplicate, open, remove, run, saveVersion, say, set, useAtlas } from '../store.ts'
+import { add, commit, consider, duplicate, open, remove, run, saveVersion, say, set, useAtlas } from '../store.ts'
 import { SCENARIO } from '../world/View.tsx'
 import { Button, cls, Tag, Text, useMoney } from '../ui.tsx'
+import { TripTabs } from './Plan.tsx'
 
 const NAME = { balanced: 'Best balance', cheapest: 'Cheapest', fastest: 'Least travel time', comfort: 'Least tiring', immersive: 'Most time there', custom: 'Your priorities' }
 export function Compare({ trip }: { trip: Trip }) {
@@ -33,6 +34,7 @@ export function Compare({ trip }: { trip: Trip }) {
     try { commit(what === 'flight' ? fitNights({ ...copy, flight: from.flight }) : { ...copy, stops: copy.stops.map((s) => ({ ...s, stay: from.stops.find((y) => y.cityId === s.cityId)?.stay ?? s.stay })) }); open(copy.id); set({ mode: 'compare' }) } catch (e) { say((e as Error).message, { bad: true }) }
   }
   return <div className="panel-body">
+    <TripTabs trip={trip} />
     <h2>{t('Compare')}</h2>
     {(!trip.flight || invented(trip.flight) || trip.stops.some((s) => invented(s.stay))) && <p className="hint"><Tag type="estimated" /> {t('Good for comparing routes and pace. To decide what to buy, look at real prices in Flights and Stays.')}</p>}
     <div className="row"><Button kind="primary" onClick={() => go()}>{t('Find better versions')}</Button><Button disabled={group.length > 4} onClick={() => { duplicate(trip, `${trip.name.replace(/ · [^·]*$/, '')} · ${t('copy')} ${group.length}`) }}>{t('Duplicate this one')}</Button></div>
@@ -45,6 +47,9 @@ export function Compare({ trip }: { trip: Trip }) {
       <ul className="offers">{report.alternatives.map((a) => <li key={a.strategy}><div className="row spread"><strong>{t(NAME[a.strategy])}</strong><span className="mono big">{minor(a.metrics.total)}</span></div><small>{a.trip.stops.map((s) => city(s.cityId).name).join(' → ')}. {t('{x} in transit, {n} connections', { x: span(a.metrics.minutes), n: a.metrics.connections })}{a.metrics.conflicts > 0 && `. ${t('{n} conflicts to resolve', { n: a.metrics.conflicts })}`}</small>{trip.budget.amount > 0 && a.metrics.total > trip.budget.amount && <p className="bad">{t('Over your budget by {x}', { x: minor(a.metrics.total - trip.budget.amount) })}</p>}<ul className="why">{a.why.map((m, i) => <li key={i}><Text m={m} /></li>)}<li>{t('Keeps your {n} activities', { n: a.trip.items.length })}{a.metrics.unknowns > 0 && `. ${a.metrics.unknowns === 1 ? t('1 cost is unknown') : t('{n} costs are unknown', { n: a.metrics.unknowns })}`}</li></ul><Button onClick={() => { useAtlas.setState((s) => ({ trips: { ...s.trips, [a.trip.id]: { ...a.trip, name: `${trip.name.replace(/ · [^·]*$/, '')} · ${t(NAME[a.strategy])}` } } })); setReport({ ...report, alternatives: report.alternatives.filter((x) => x !== a) }) }}>{t('Keep as a scenario')}</Button></li>)}</ul>
       <details className="assume"><summary>{t('How this was calculated')}</summary><p>{t('{n} combinations evaluated in {ms} ms, {f} on the efficient frontier. Status: {s}.', { n: num(report.explored), ms: report.ms, f: report.frontier.length, s: t(report.status) })}</p><ul>{report.assumptions.map((m, i) => <li key={i}><Text m={m} /></li>)}</ul></details>
     </section>}
+
+    <h3>{t('What if')}</h3>
+    <div className="chips" role="group" aria-label={t('What if')}>{whatIfs(trip).map((w) => <button type="button" className="chip" key={w.label.map((x) => JSON.stringify(x)).join()} onClick={() => consider(w.command, w.args)}><Text m={w.label} /></button>)}</div>
 
     <h3>{t('Your scenarios')}</h3>
     <div className="scroll-x" tabIndex={0} role="region" aria-label={t('Your scenarios')}><table><thead><tr><th scope="col"><span className="sr">{t('Measure')}</span></th>{cols.map(({ x }, i) => <th scope="col" key={x.id} className={cls(x.id === trip.id && 'on')}><i style={{ background: SCENARIO[i].hex }} />{x.name.split(' · ')[1] ?? t('Original')}<small>{x.stops.map((s) => city(s.cityId).name).join(', ')}</small></th>)}</tr></thead>
