@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { z } from 'zod'
 import { COMMANDS } from '../domain/commands.ts'
-import { deadline, openSession, type AgentInput, type Emit, type Search, type Session } from './agent.ts'
+import { deadline, openSession, type AgentInput, type Emit, type Hands, type Session } from './agent.ts'
 
 /**
  * Uses the Claude Code or Codex program the owner of this computer already installed and signed in to.
@@ -65,8 +65,8 @@ export function lastWords(ai: LocalAI, out: string): { text: string; failed: boo
 
 /** The plan ran out, which the traveller can understand and fix. */
 export class LimitError extends Error {}
-export async function runLocal(ai: LocalAI, input: AgentInput, emit: Emit, search?: Search, signal?: AbortSignal): Promise<void> {
-  const session = openSession(input, emit, search), key = randomUUID()
+export async function runLocal(ai: LocalAI, input: AgentInput, emit: Emit, hands: Hands, signal?: AbortSignal): Promise<void> {
+  const session = openSession(input, emit, hands), key = randomUUID()
   open.set(key, session)
   try {
     const said = input.history.slice(-10).map((h) => `${h.role === 'user' ? 'Traveller' : 'You'}: ${h.text}`).join('\n\n')

@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createApp } from '../../src/server/app.ts'
 import { lastWords, mcp } from '../../src/server/local.ts'
-import { aiStatus, connect, keyOwner, orSpare, saveEnv } from '../../src/server/model.ts'
+import { keyOwner, orSpare } from '../../src/server/keys.ts'
+import { aiStatus, connect, saveEnv } from '../../src/server/model.ts'
 
 const GOOGLE = `AIza${'x'.repeat(35)}`, CLAUDE = `sk-ant-api03-${'y'.repeat(40)}`
 let file = ''

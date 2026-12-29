@@ -5,7 +5,7 @@ import { city } from '../domain/world.ts'
 import type { Msg, Trip } from '../domain/types.ts'
 import { format } from '../domain/money.ts'
 import { moneyLocale, t } from './i18n.ts'
-import { approve, ask, browse, keepScenario, set, stopAgent, useAtlas, useTrip } from './store.ts'
+import { aiName, approve, ask, browse, keepScenario, set, stopAgent, useAtlas, useTrip } from './store.ts'
 import { Button, cls, Text } from './ui.tsx'
 
 /** What the agent is doing, said once and only while it works. */
@@ -15,8 +15,8 @@ const DOING: [RegExp, string][] = [[/Flight/, 'Searching available flight offers
 const summary = (x: Trip): Msg[] => [[x.stops.map((s) => city(s.cityId).name).join(' → ')], ['Dates: {start}, {n} days', { start: x.start, n: x.days }], [x.travelers.length === 1 ? '1 traveller' : '{n} travellers', { n: x.travelers.length }], ['Budget of {x}', { x: format(x.budget, moneyLocale()) }]]
 
 export function Ask({ welcome }: { welcome: boolean }) {
-  const { chat, thinking, proposal, status } = useAtlas(), trip = useTrip(), [text, setText] = useState(''), [open, setOpen] = useState(true), log = useRef<HTMLDivElement>(null)
-  const smart = !!status?.ai.ready, send = (v: string) => { if (!v.trim() || thinking) return; setText(''); setOpen(true); void ask(v.trim()) }
+  const { chat, thinking, proposal, status } = useAtlas(), ai = useAtlas(aiName), trip = useTrip(), [text, setText] = useState(''), [open, setOpen] = useState(true), log = useRef<HTMLDivElement>(null)
+  const send = (v: string) => { if (!v.trim() || thinking) return; setText(''); setOpen(true); void ask(v.trim()) }
   useEffect(() => { const l = log.current, q = l?.querySelectorAll<HTMLElement>('.user'); if (l && q?.length) l.scrollTo({ top: q[q.length - 1].offsetTop - l.offsetTop - 13 }) }, [chat, open])
   return <section className={cls('ask-bar', welcome && 'welcome')} aria-label={t('Ask ATLAS')}>
     {welcome && <h1>{t('Where do you want to go?')}</h1>}
@@ -28,6 +28,6 @@ export function Ask({ welcome }: { welcome: boolean }) {
       {thinking ? <button type="button" className="send" aria-label={t('Stop')} onClick={stopAgent}><Square size={16} /></button> : <button type="submit" className="send" aria-label={t('Send')} disabled={!text.trim()}><ArrowUp size={18} /></button>}
     </form>
     {welcome && !chat.length && <><Button className="look" onClick={browse}><Compass size={17} aria-hidden /> {t('See destinations')}</Button><ul className="ideas">{IDEAS.map((i) => <li key={i}><button type="button" onClick={() => send(t(i))}>{t(i)}</button></li>)}</ul><p className="samples">{t('Or open a sample:')} {EXAMPLES.map((e) => <button type="button" key={e.name} onClick={() => send(e.prompt)}>{t(e.name)}</button>)}</p></>}
-    <p className="engine">{smart ? t('You are talking to {x}.', { x: t(status!.ai.label!) }) : t('Simple planner, no AI.')} {status?.public ? <a href="/privacy.html">{t('Privacy and terms')}</a> : <button type="button" onClick={() => set({ connecting: true })}>{smart ? t('Change') : t('Connect an AI')}</button>}</p>
+    <p className="engine">{ai ? t('You are talking to {x}.', { x: t(ai) }) : t('Simple planner, no AI.')} <button type="button" onClick={() => set({ connecting: true })}>{ai ? t('Change') : t('Connect an AI')}</button>{status?.public && <> <a href="/privacy.html">{t('Privacy and terms')}</a></>}</p>
   </section>
 }

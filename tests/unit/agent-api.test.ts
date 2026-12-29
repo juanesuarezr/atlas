@@ -1,6 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { lockViolation, runAgent, type AgentEvent } from '../../src/server/agent.ts'
+import { served } from '../../src/server/anywhere.ts'
 import { createApp } from '../../src/server/app.ts'
 import { COMMANDS } from '../../src/domain/commands.ts'
 import type { Trip } from '../../src/domain/types.ts'
@@ -10,7 +11,7 @@ const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0
 type Step = { tool: string; args: unknown } | string
 /** A scripted model: each step is a tool call or the closing text. */
 const script = (...steps: Step[]) => { let i = 0; const seen: unknown[] = []; const model = new MockLanguageModelV4({ doGenerate: async (o) => { seen.push(o.prompt); const s = steps[Math.min(i++, steps.length - 1)]; return { warnings: [], usage, ...(typeof s === 'string' ? { finishReason: { unified: 'stop', raw: 'stop' }, content: [{ type: 'text', text: s }] } : { finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, content: [{ type: 'tool-call', toolCallId: `c${i}`, toolName: s.tool, input: JSON.stringify(s.args) }] }) } as never } }); return { model, seen } }
-const ask = async (trip: Trip | null, ...steps: Step[]) => { const events: AgentEvent[] = [], s = script(...steps); await runAgent(s.model, { message: 'go', history: [], trip, saved: [], rates, view: 'plan', language: 'en' }, (e) => events.push(e)); return { events, seen: s.seen, proposal: events.find((e) => e.type === 'proposal') as Extract<AgentEvent, { type: 'proposal' }> | undefined, tools: events.filter((e) => e.type === 'tool') as Extract<AgentEvent, { type: 'tool' }>[], text: (events.findLast((e) => e.type === 'text') as { text: string } | undefined)?.text } }
+const ask = async (trip: Trip | null, ...steps: Step[]) => { const events: AgentEvent[] = [], s = script(...steps); await runAgent(s.model, { message: 'go', history: [], trip, saved: [], rates, view: 'plan', language: 'en' }, (e) => events.push(e), served); return { events, seen: s.seen, proposal: events.find((e) => e.type === 'proposal') as Extract<AgentEvent, { type: 'proposal' }> | undefined, tools: events.filter((e) => e.type === 'tool') as Extract<AgentEvent, { type: 'tool' }>[], text: (events.findLast((e) => e.type === 'text') as { text: string } | undefined)?.text } }
 
 beforeEach(() => vi.stubEnv('NODE_ENV', 'test'))
 

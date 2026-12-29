@@ -11,6 +11,7 @@ import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
 import { convert, currencyOf, rounded, usd } from '../domain/money.ts'
 import { Trip, type Choice, type FlightOffer, type Msg, type Rates, type Source, type StayOffer } from '../domain/types.ts'
+import type { OwnAI } from './own.ts'
 import { adopt, bundledRates, cities, city } from '../domain/world.ts'
 import type { AgentEvent } from '../server/agent.ts'
 import type { FoundPlace } from '../server/anywhere.ts'
@@ -61,15 +62,15 @@ export type LiveRoad = { minutes: number; km: number; path: LngLat[]; hasToll: b
 export type State = {
   trips: Record<string, Trip>; versions: Record<string, Version[]>; activeId: string | null; past: Trip[]; future: Trip[]
   mode: AppMode; panel: Panel; stopId: string | null; kept: string | null; day: number; focusPlace: string | null; highlight: string | null
-  request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; named: number
+  request: Constraints | null; exploring: ExploreQuery | null; hovered: string | null; visiting: string | null; currency: string; /** Above zero once the attractions and restaurants are loaded, below when they could not be. */ named: number; /** Counts the globes drawn, because the first one arrives after the page. */ globe: number
   rates: Rates; status: Status | null; offline: boolean; offers: Offers | null; hotels: { stopId: string; list: StayOffer[] } | null
-  proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean; unread?: string[] } | null; chat: ChatLine[]; thinking: boolean
+  proposal: { trip: Trip; changes: Msg[]; isNew: boolean; shared?: boolean; unread?: string[] } | null; chat: ChatLine[]; thinking: boolean; /** The visitor's own AI, for as long as this tab is open. */ own: OwnAI | null
   lang: Lang; quality: 'high' | 'low'; layers: Record<LayerId, boolean>; preview: boolean; settings: boolean; connecting: boolean; listing: boolean; roads: Record<string, LiveRoad>; tracks: Record<string, LngLat[]>; undocked: boolean; front: 'panel' | 'map' | 'ask'; notice: { text: string; undo?: boolean; bad?: boolean; connect?: boolean } | null; saveError: boolean; savedAt: string | null
 }
 export const useAtlas = create<State>(() => ({
   trips: boot.trips, versions: boot.versions, activeId: boot.activeId, past: [], future: [],
   mode: boot.activeId ? 'plan' : 'explore', panel: 'overview', stopId: null, day: 0, focusPlace: null, highlight: null,
-  kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, rates: bundledRates, status: null, offline: false, offers: null, hotels: null, proposal: null, chat: [], thinking: false,
+  kept: null, request: null, exploring: null, hovered: null, visiting: null, currency: boot.currency, named: 0, globe: 0, rates: bundledRates, status: null, offline: false, offers: null, hotels: null, proposal: null, chat: [], thinking: false, own: null,
   lang: boot.lang, quality: boot.quality, layers: boot.layers, preview: false, settings: false, connecting: false, listing: false, roads: {}, tracks: {}, undocked: false, front: 'panel', saveError: false, savedAt: null,
   notice: boot.damaged ? { text: 'Some saved data could not be read. A copy was kept in this browser.', bad: true } : null,
 }))
@@ -163,8 +164,10 @@ export function run(name: CommandName, args: Record<string, unknown> = {}): unkn
 }
 export function patch(change: Partial<Trip>) { const t = active(); if (!t) return; const r = Trip.safeParse({ ...t, ...change, updatedAt: new Date().toISOString() }); if (r.success) commit(r.data); else say('That value is not valid.', { bad: true }) }
 
-export async function speak(lang: Lang) { setLang(lang); set({ lang }); await localize(lang); set((s) => ({ named: s.named + 1 })) }
-const named = speak(boot.lang)
+export async function speak(lang: Lang) { setLang(lang); set({ lang }); await localize(lang); set((s) => ({ named: Math.max(0, s.named) + 1 })) }
+/** Settles when the attractions and restaurants are here, with their names in this language. */
+export const named = speak(boot.lang)
+named.catch(() => set({ named: -1 }))
 
 // ---------------------------------------------------------------- marketplace
 export function defaultRequest(): Constraints {
@@ -243,20 +246,25 @@ export async function searchOffers(force = false) {
 const line = (role: ChatLine['role'], text: string): ChatLine => ({ id: uid('m'), role, text, tools: [] })
 export const exploreFrom = (c: Constraints): ExploreQuery => ({ originId: c.originId, start: c.start, days: c.days, travelers: c.travelers, children: c.children, budget: c.budget, interests: c.interests, region: c.region, maxFlightHours: c.maxFlightHours, maxStops: c.maxStops, excluded: c.excluded, sort: 'match' })
 
+/** Who answers, when it is an AI. */
+export const aiName = (s: State) => s.own?.label ?? (s.status?.ai.ready ? s.status.ai.label! : null)
 export async function ask(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
   const s = get()
-  return s.status?.ai.ready && !s.offline ? askAgent(text) : askPlanner(text, hint)
+  return s.own || (s.status?.ai.ready && !s.offline) ? askAgent(text) : askPlanner(text, hint)
 }
+type At = { lat: number; lon: number }
+const ferry = async (a: At, b: At) => (await api<{ legs: LiveRoad[] }>('route', { points: [a, b].map(({ lat, lon }) => ({ lat, lon })), mode: 'auto' })).legs.some((l) => l.hasFerry)
+const search = (word: string, language: string) => api<{ places: FoundPlace[] }>(`places?q=${encodeURIComponent(word)}&language=${language}`).then((r) => r.places)
 /** Makes a place from a search one ATLAS can plan. Says so and gives null when it cannot. */
 export async function keep(p: FoundPlace): Promise<string | null> {
-  try { return await adopt(p, async (to) => (await api<{ legs: LiveRoad[] }>('route', { points: [p, to].map(({ lat, lon }) => ({ lat, lon })), mode: 'auto' })).legs.some((l) => l.hasFerry)) } catch (e) { say((e as Error).message, { bad: true }); return null }
+  try { return await adopt(p, (to) => ferry(p, to)) } catch (e) { say((e as Error).message, { bad: true }); return null }
 }
 /** Looks for the words the reader could not place among the cities of the world. Only those words leave the browser. */
 async function locate(text: string): Promise<{ added: Msg[]; country?: string }> {
   const s = get(), unread = parseRequest(text, new Date(), HOME, s.currency).unread, added: Msg[] = []
   let whole: string | undefined
   if (s.offline || !unread.length) return { added }
-  const look = async (word: string) => { const { places } = await api<{ places: FoundPlace[] }>(`places?q=${encodeURIComponent(word)}&language=${s.lang}`); return likelyPlace(word, places, text) }
+  const look = async (word: string) => { const places = await search(word, s.lang); return likelyPlace(word, places, text) }
   set({ thinking: true })
   try {
     for (const phrase of unread.filter((x) => x.length > 2 && x.length <= 60 && !/\d/.test(x)).slice(0, 4)) {
@@ -273,6 +281,7 @@ async function locate(text: string): Promise<{ added: Msg[]; country?: string }>
 }
 /** No model: the deterministic reader handles new trips, exploration and simple edits. */
 async function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boolean } = {}) {
+  if (active()) await named
   const { added, country: whole } = await locate(text), s = get(), trip = active()
   const read = trip && !whole && interpretEdit(text, { trip, saved: [], rates: s.rates, actor: 'user' }, s.currency)
   if (read) {
@@ -288,8 +297,8 @@ async function askPlanner(text: string, hint: { warm?: boolean; cheapest?: boole
   if (whole) { c.unread = c.unread.filter((x) => plain(x) !== plain(whole)); c.questions.push(['ATLAS has no route ready for {x}. Which cities there do you want to visit?', { x: whole }]) }
   // With a trip open, only a clear new request may leave it
   const fresh = !!whole || (c.intent === 'explore' ? /destin|where|d[oó]nde|find|busca|encuentra|warm|c[aá]lid|beach|playa/i.test(text) : c.cityIds.some((id) => !trip?.stops.some((x) => x.cityId === id)) || !c.assumptions.some(([m]) => m === '{n} days long'))
-  if (trip && !fresh && c.unread.length) return say(t('Not understood: {x}. Nothing changed. If it is a place, look for it in Add a destination.', { x: c.unread.join(', ') }), { bad: true, connect: !s.status?.public })
-  if (trip && !fresh) return say(t('That was not understood, so nothing changed. Try: {x}.', { x: editIdeas(trip).map((m) => t(...m)).join(', ') }), { bad: true, connect: !s.status?.public })
+  if (trip && !fresh && c.unread.length) return say(t('Not understood: {x}. Nothing changed. If it is a place, look for it in Add a destination.', { x: c.unread.join(', ') }), { bad: true, connect: true })
+  if (trip && !fresh) return say(t('That was not understood, so nothing changed. Try: {x}.', { x: editIdeas(trip).map((m) => t(...m)).join(', ') }), { bad: true, connect: true })
   if (c.intent === 'explore') set({ mode: 'explore', visiting: null, request: c, exploring: { ...exploreFrom(c), warm: hint.warm ?? /warm|c[aá]lid|caliente|sunny|sol\b/i.test(text), sort: /cheap|barat/i.test(text) ? 'price' : 'match' } })
   else set({ mode: 'explore', visiting: null, request: c, exploring: null })
 }
@@ -309,8 +318,17 @@ async function askAgent(text: string) {
   set({ chat: [...s.chat, line('user', text), answer], thinking: true, proposal: null })
   const update = (f: (l: ChatLine) => ChatLine) => set((x) => ({ chat: x.chat.map((l) => (l.id === answer.id ? f(l) : l)) }))
   talking = new AbortController()
+  const hear = (e: AgentEvent) => {
+    if (e.type === 'tool') update((x) => ({ ...x, tools: [...x.tools, { name: e.name, ok: e.ok, error: e.error }] }))
+    else if (e.type === 'text') update((x) => ({ ...x, text: e.text }))
+    else if (e.type === 'error') update((x) => ({ ...x, text: x.text || e.message }))
+    else if (e.type === 'ui') perform(e.action)
+    else { const p = Trip.safeParse(e.trip); if (p.success) { const next = e.isNew ? { ...renamed(p.data), name: tripName(p.data.stops.map((x) => x.cityId), p.data.days) } : renamed(p.data); set({ proposal: { trip: next, changes: trip && !e.isNew ? diffTrips(trip, next, s.rates) : [], isNew: e.isNew } }) } }
+  }
+  const question = { message: text, history, trip, saved: trip ? Object.values(s.trips).filter((t) => t.groupId === trip.groupId && t.id !== trip.id).slice(0, 5) : [], view: s.mode, language: s.lang }
   try {
-    const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: talking.signal, body: JSON.stringify({ message: text, history, trip, saved: trip ? Object.values(s.trips).filter((t) => t.groupId === trip.groupId && t.id !== trip.id).slice(0, 5) : [], view: s.mode, language: s.lang }) })
+    if (s.own) { await named; return await s.own.talk({ ...question, rates: s.rates }, hear, { places: (n) => search(n, 'en'), ferry }, talking.signal) }
+    const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: talking.signal, body: JSON.stringify(question) })
     // A public site has a daily limit. The question is still answered, by the planner that costs nothing
     if (r.status === 429 || r.status === 413) { update((x) => ({ ...x, text: 'The AI reached its limit for now, so the simple planner answered.' })); return askPlanner(text) }
     if (!r.ok || !r.body) throw new Error('refused')
@@ -319,14 +337,7 @@ async function askAgent(text: string) {
       const { done, value } = await reader.read()
       if (done) break
       const lines = (rest + value).split('\n'); rest = lines.pop()!
-      for (const l of lines) {
-        const e = JSON.parse(l) as AgentEvent
-        if (e.type === 'tool') update((x) => ({ ...x, tools: [...x.tools, { name: e.name, ok: e.ok, error: e.error }] }))
-        else if (e.type === 'text') update((x) => ({ ...x, text: e.text }))
-        else if (e.type === 'error') update((x) => ({ ...x, text: x.text || e.message }))
-        else if (e.type === 'ui') perform(e.action)
-        else { const p = Trip.safeParse(e.trip); if (p.success) { const next = e.isNew ? { ...renamed(p.data), name: tripName(p.data.stops.map((x) => x.cityId), p.data.days) } : renamed(p.data); set({ proposal: { trip: next, changes: trip && !e.isNew ? diffTrips(trip, next, s.rates) : [], isNew: e.isNew } }) } }
-      }
+      for (const l of lines) hear(JSON.parse(l) as AgentEvent)
     }
   } catch (e) { update((x) => ({ ...x, text: (e as Error).name === 'AbortError' ? 'Stopped. Your trip was not changed.' : 'The AI agent could not be reached. Your trip was not changed.' })) } finally { set({ thinking: false }) }
 }

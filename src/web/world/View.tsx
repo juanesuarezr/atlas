@@ -9,9 +9,13 @@ import { t } from '../i18n.ts'
 import { onPerform, set, useAtlas, visit, useTrip, type LiveRoad } from '../store.ts'
 import { useMoney } from '../ui.tsx'
 import type { Arc } from './arcs.ts'
-import { hasWebGL2, World, type Feature, type LayerState, type Scene } from './engine.ts'
+import type { Feature, LayerState, Scene, World } from './engine.ts'
 import { COLORS } from './style.ts'
 
+const hasWebGL2 = () => { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }
+/** The map library is a third of the page, so it comes after the part people read and type in. */
+export const engine = import('./engine.ts')
+engine.catch(() => {})
 let world: World | null = null
 export const theWorld = () => world
 const listeners = new Set<(s: LayerState) => void>()
@@ -58,8 +62,11 @@ export function WorldView() {
 
   useEffect(() => {
     if (!supported || !box.current) return
-    let w: World
-    try { w = new World(box.current, quality) } catch (e) { console.warn('3D view unavailable', e); return }
+    let off = () => {}, gone = false
+    engine.then(({ World }) => { if (!gone && box.current) off = start(new World(box.current, quality)) }).catch((e) => console.warn('3D view unavailable', e))
+    return () => { gone = true; off() }
+  }, [supported, quality])
+  const start = (w: World) => {
     world = w
     if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown as { atlasWorld: World }).atlasWorld = w
     w.onHover = setHover
@@ -80,8 +87,9 @@ export function WorldView() {
     })
     const motion = matchMedia('(prefers-reduced-motion: reduce)'), apply = () => w.setReduced(motion.matches)
     apply(); motion.addEventListener('change', apply)
+    set((x) => ({ globe: x.globe + 1 }))
     return () => { motion.removeEventListener('change', apply); w.destroy(); world = null }
-  }, [supported, quality])
+  }
 
   const candidates = useMemo(() => (s.mode === 'explore' && s.exploring ? explore(s.exploring, s.rates).slice(0, 16) : []), [s.mode, s.exploring, s.rates])
   const group = useMemo(() => (trip ? Object.values(s.trips).filter((x) => x.groupId === trip.groupId) : []), [trip, s.trips])
@@ -128,15 +136,15 @@ export function WorldView() {
     return out
   }, [s.mode, s.visiting, s.request, s.exploring, s.hovered, s.panel, s.offers, s.hotels, s.highlight, s.stopId, s.day, s.focusPlace, s.roads, s.tracks, s.layers.alternatives, candidates, trip, group, show, s.lang, s.named]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { void world?.show(scene) }, [scene, quality])
-  useEffect(() => { void world?.setLayers(s.layers) }, [s.layers, quality])
-  useEffect(() => { void world?.setLanguage(s.lang) }, [s.lang, quality])
-  useEffect(() => { const p = s.focusPlace && (placeById.get(s.focusPlace) ?? restaurantById.get(s.focusPlace)); void world?.setFocus(p ? at(p) : null) }, [s.focusPlace])
+  useEffect(() => { void world?.show(scene) }, [scene, s.globe])
+  useEffect(() => { void world?.setLayers(s.layers) }, [s.layers, s.globe])
+  useEffect(() => { void world?.setLanguage(s.lang) }, [s.lang, s.globe])
+  useEffect(() => { const p = s.focusPlace && (placeById.get(s.focusPlace) ?? restaurantById.get(s.focusPlace)); void world?.setFocus(p ? at(p) : null) }, [s.focusPlace, s.globe])
 
   // The camera moves only when the traveller changes what they are looking at
   const idle = s.mode === 'explore' && !s.request && !s.exploring && !s.visiting
   const looking = s.mode !== 'explore' ? '' : s.visiting ?? (s.request?.intent === 'trip' ? [s.request.originId, ...s.request.cityIds].join() : `${s.exploring?.originId}${s.exploring?.region}`)
-  useEffect(() => { if (idle) world?.spin() }, [idle, quality])
+  useEffect(() => { if (idle) world?.spin() }, [idle, s.globe])
   useEffect(() => {
     if (!world || s.preview) return
     if (s.mode === 'explore' && s.visiting) return world.go({ center: at(city(s.visiting)), zoom: 11.2, pitch: 40 })
@@ -147,15 +155,15 @@ export function WorldView() {
       return () => clearTimeout(id)
     }
     if (s.mode === 'explore' && s.exploring) world.fit([at(city(s.exploring.originId)), ...explore(s.exploring, s.rates).slice(0, 6).map((c) => at(c.city))], 2600)
-  }, [looking, s.preview]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [looking, s.preview, s.globe]) // eslint-disable-line react-hooks/exhaustive-deps
   const route = trip ? `${trip.id}:${trip.stops.map((x) => x.cityId).join()}` : ''
-  useEffect(() => { if (world && trip && !s.preview && s.mode !== 'explore' && !s.stopId) world.fit(tripPoints(trip)) }, [route, s.mode, s.preview, s.stopId, s.front === 'map']) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (world && trip && !s.preview && s.mode !== 'explore' && !s.stopId) world.fit(tripPoints(trip)) }, [route, s.mode, s.preview, s.stopId, s.front === 'map', s.globe]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const st = trip?.stops.find((x) => x.id === s.stopId)
     if (!world || !trip || !st || s.preview || (s.mode !== 'plan' && s.mode !== 'travel')) return
     const pts = s.panel === 'stay' ? staysOf(st).map(at) : dayItems(trip, st.id, s.day).flatMap((i): LngLat[] => (i.lat !== undefined && i.lon !== undefined ? [[i.lon, i.lat]] : []))
     if (pts.length > 1) world.fit([...pts, ...(st.stay ? [at(st.stay)] : [])], 2000); else world.go({ center: at(city(st.cityId)), zoom: 11.5, pitch: 40 })
-  }, [s.stopId, s.day, s.panel, s.mode, s.preview, s.hotels]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.stopId, s.day, s.panel, s.mode, s.preview, s.hotels, s.globe]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="world">

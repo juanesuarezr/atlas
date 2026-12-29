@@ -1,4 +1,4 @@
-import { button, expect, japan, mode, saved, tab, test } from './base.ts'
+import { ask, button, expect, JAPAN, japan, mode, saved, tab, test } from './base.ts'
 
 test('with the API down, planning still works and says so', async ({ page }) => {
   await page.route('**/api/**', (r) => r.abort())
@@ -57,4 +57,15 @@ test('a saved trip opens with no connection at all', async ({ page, context }) =
   await expect(page.locator('.stops .stop')).toHaveCount(3)
   await mode(page, 'Travel'); await expect(page.locator('.agenda li').first()).toBeVisible()
   await expect(page.getByText('Offline: showing your saved plan')).toBeVisible()
+})
+
+test('the question can be asked before the attractions arrive, and a loss is said', async ({ page, browser }) => {
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await page.route('**/assets/catalog-*.js', async (r) => { await held; await r.continue() })
+  await page.goto('/'); await ask(page, JAPAN)
+  await expect(page.locator('.panel [role=status]')).toHaveText('Loading'); release()
+  await button(page, 'Build this trip').click(); await expect(page.locator('.stops .stop')).toHaveCount(3)
+  const context = await browser.newContext(), other = await context.newPage(); await other.route('**/assets/catalog-*.js', (r) => r.abort())
+  await other.goto('/'); await other.getByRole('navigation', { name: 'Modes' }).getByRole('button', { name: 'Explore' }).click(); await expect(other.locator('.panel [role=status]')).toContainText('Part of ATLAS could not be loaded'); await context.close()
 })

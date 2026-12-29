@@ -1,23 +1,22 @@
 import airportsJson from '../../data/airports.json' with { type: 'json' }
 import citiesJson from '../../data/cities.json' with { type: 'json' }
 import groundJson from '../../data/ground.json' with { type: 'json' }
-import placesJson from '../../data/places.json' with { type: 'json' }
 import ratesJson from '../../data/rates.json' with { type: 'json' }
-import restaurantsJson from '../../data/restaurants.json' with { type: 'json' }
 import { distanceKm, type LngLat } from './geo.ts'
 import type { Airport, City, Place, Rates, Restaurant, Segment } from './types.ts'
 
 export const cities = citiesJson as City[]
 export const airports = airportsJson as Record<string, Airport>
-export const places = placesJson as Place[]
-export const restaurants = restaurantsJson as Restaurant[]
+/** Empty until catalog.ts is loaded. */
+export const places: Place[] = []
+export const restaurants: Restaurant[] = []
 export const bundledRates = ratesJson as Rates
 export type Ground = { minutes: number; km?: number; usd?: number; path?: LngLat[] }
 const ground = groundJson as unknown as Record<string, Ground>
 
 const cityById = new Map(cities.map((c) => [c.id, c]))
-export const placeById = new Map(places.map((p) => [p.id, p]))
-export const restaurantById = new Map(restaurants.map((r) => [r.id, r]))
+export const placeById = new Map<string, Place>()
+export const restaurantById = new Map<string, Restaurant>()
 
 // ---------------------------------------------------------------- any other city in the world
 export type Spot = { name: string; cc: string; lat: number; lon: number; tz: string; /** Cities with the same value can be joined by road. */ land?: string }

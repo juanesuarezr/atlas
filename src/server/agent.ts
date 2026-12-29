@@ -1,9 +1,10 @@
 import { generateText, isStepCount, tool, type LanguageModel, type ToolSet } from 'ai'
 import { cash, COMMANDS, diffTrips, execute, type Ctx, type UiAction } from '../domain/commands.ts'
 import { flightSearchFor, LockedError, PlanError } from '../domain/trip.ts'
+import { z } from 'zod'
 import { Money, type FlightOffer, type Msg, type Rates, type Trip } from '../domain/types.ts'
-import { cityIds } from './anywhere.ts'
-import { record } from './net.ts'
+import { adopt } from '../domain/world.ts'
+import type { FoundPlace } from './anywhere.ts'
 
 export type AgentEvent =
   | { type: 'tool'; name: string; ok: boolean; ms: number; error?: string } | { type: 'ui'; action: UiAction } | { type: 'text'; text: string }
@@ -33,20 +34,30 @@ export function lockViolation(before: Trip | null, after: Trip): string | null {
 }
 
 export type Emit = (e: AgentEvent) => void
-export type Search = (t: Trip) => Promise<FlightOffer[]>
+type At = { lat: number; lon: number }
+/** What the agent can reach outside the trip. The server and the page each bring their own. */
+export type Hands = { places: (name: string) => Promise<FoundPlace[]>; /** Whether the way between two points needs a ferry. */ ferry: (a: At, b: At) => Promise<boolean>; search?: (t: Trip) => Promise<FlightOffer[]>; log?: (op: string, ms: number, ok: boolean) => void }
+
+/** The findCity tool: the three most likely cities, ready to be planned. */
+export async function cityIds(args: unknown, { places, ferry }: Hands) {
+  const a = z.object({ name: z.string().min(2).max(60) }).safeParse(args)
+  if (!a.success) throw new PlanError('Invalid arguments: name')
+  const list = await places(a.data.name).catch(() => { throw new PlanError('The city search did not answer') })
+  return Promise.all(list.filter((p) => p.kind !== 'country').toSorted((x, y) => y.people - x.people).slice(0, 3).map(async (p) => ({ cityId: await adopt(p, (to) => ferry(p, to)), name: p.name, region: p.region, country: p.cc, people: p.people })))
+}
 
 /** One request from the traveller: a draft trip, the tools that change it, and the checks on the way out. Every model uses this same path. */
-export function openSession(input: AgentInput, emit: Emit, search?: Search) {
+export function openSession(input: AgentInput, emit: Emit, hands: Hands) {
   const ctx: Ctx = { trip: input.trip, saved: input.saved, rates: input.rates, actor: 'agent' }
   let moves = 0
   return {
     instructions: `${RULES}\n\nInterface language: ${input.language}. Open view: ${input.view}. ${input.trip ? `A trip named ${JSON.stringify(input.trip.name)} is open with ${input.trip.stops.length} stops.` : 'No trip is open. Use createTrip to start one.'}`,
     async call(name: string, args: unknown): Promise<unknown> {
       const t0 = performance.now()
-      const report = (ok: boolean, error?: string) => { const ms = Math.round(performance.now() - t0); emit({ type: 'tool', name, ok, ms, error }); record({ id: 'agent', provider: 'agent', op: name, ms, ok, cached: false, error: ok ? undefined : 'refused' }) }
+      const report = (ok: boolean, error?: string) => { const ms = Math.round(performance.now() - t0); emit({ type: 'tool', name, ok, ms, error }); hands.log?.(name, ms, ok) }
       try {
-        if (name === 'searchFlights' && search && ctx.trip && flightSearchFor(ctx.trip)) ctx.offers = await search(ctx.trip)
-        if (name === 'findCity') { const list = await cityIds(args); report(true); return list }
+        if (name === 'searchFlights' && hands.search && ctx.trip && flightSearchFor(ctx.trip)) ctx.offers = await hands.search(ctx.trip)
+        if (name === 'findCity') { const list = await cityIds(args, hands); report(true); return list }
         const r = execute(name, args, ctx)
         if (r.trip) ctx.trip = r.trip
         if (r.ui && (r.ui.type !== 'focusMap' || moves++ === 0)) emit({ type: 'ui', action: r.ui })
@@ -73,8 +84,8 @@ export type Session = ReturnType<typeof openSession>
 
 export const deadline = (signal?: AbortSignal) => AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(180_000)])
 
-export async function runAgent(model: LanguageModel, input: AgentInput, emit: Emit, search?: Search, signal?: AbortSignal): Promise<void> {
-  const session = openSession(input, emit, search)
+export async function runAgent(model: LanguageModel, input: AgentInput, emit: Emit, hands: Hands, signal?: AbortSignal): Promise<void> {
+  const session = openSession(input, emit, hands)
   const tools: ToolSet = Object.fromEntries(Object.entries(COMMANDS).map(([name, c]) => [name, tool({ description: c.description, inputSchema: c.args, execute: (args: unknown) => session.call(name, args) })]))
   const r = await generateText({
     model, tools, instructions: session.instructions, stopWhen: isStepCount(12), maxRetries: 3, abortSignal: deadline(signal),

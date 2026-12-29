@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { streamText as streamHttp } from 'hono/streaming'
 import type { LanguageModel } from 'ai'
 import { z } from 'zod'
+import '../domain/catalog.ts'
 import { FlightSearch } from '../domain/providers.ts'
 import { flightSearchFor } from '../domain/trip.ts'
 import { FlightOffer, Trip } from '../domain/types.ts'
@@ -10,11 +11,12 @@ import { countryName } from '../domain/planner.ts'
 import { bundledRates, findCity } from '../domain/world.ts'
 import { runAgent } from './agent.ts'
 import { LimitError, localState, mcp, runLocal } from './local.ts'
+import { failure } from './keys.ts'
 import { aiStatus, connect, localAI, model } from './model.ts'
 import { cacheStats, ProviderError, recent } from './net.ts'
 import { forecast, isochrone, IsochroneQuery, matrix, MatrixQuery, rates, route, RouteQuery } from './open.ts'
 import { along, AlongQuery } from './along.ts'
-import { findPlaces, nearbyGuide } from './anywhere.ts'
+import { findPlaces, nearbyGuide, served } from './anywhere.ts'
 import { events } from './events.ts'
 import { departures, TransitQuery } from './transit.ts'
 import { tours } from './viator.ts'
@@ -96,11 +98,10 @@ export function createApp(options: { model?: () => LanguageModel | null } = {}) 
       const abort = new AbortController()
       out.onAbort(() => abort.abort())
       const emit = (e: unknown) => void out.write(JSON.stringify(e) + '\n')
-      const request = { ...input, rates: fx }, search = async (t: Trip) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers
-      try { await (local ? runLocal(local, request, emit, search, abort.signal) : runAgent(m!, request, emit, search, abort.signal)) } catch (e) {
+      const request = { ...input, rates: fx }, hands = { ...served, search: async (t: Trip) => (await searchFlights(flightSearchFor(t)!, undefined, abort.signal)).offers }
+      try { await (local ? runLocal(local, request, emit, hands, abort.signal) : runAgent(m!, request, emit, hands, abort.signal)) } catch (e) {
         console.error('agent failed:', (e as Error).message)
-        const status = ((e as any).lastError ?? e)?.statusCode
-        emit({ type: 'error', message: status === 503 ? 'That AI is full right now. Your trip was not changed. Try again in a minute, or pick another one.' : e instanceof LimitError || status === 429 ? 'Your AI plan reached its usage limit. Your trip was not changed.' : 'The AI model did not answer. Your trip was not changed.' })
+        emit({ type: 'error', message: e instanceof LimitError ? 'Your AI plan reached its usage limit. Your trip was not changed.' : failure(e) })
       }
     })
   })

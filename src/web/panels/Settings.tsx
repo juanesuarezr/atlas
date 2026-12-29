@@ -10,12 +10,12 @@ import { days } from '../../domain/trip.ts'
 import type { Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { date, msg, num, t, type Lang } from '../i18n.ts'
-import { add, duplicate, open, refreshStatus, remove, say, set, speak, useAtlas, useTrip } from '../store.ts'
+import { add, aiName, duplicate, open, refreshStatus, remove, say, set, speak, useAtlas, useTrip } from '../store.ts'
 import { Button, cls, CurrencyOptions, Dialog, download, priceNote, Tabs, Text, useMoney } from '../ui.tsx'
 
 const STATUS: Record<ProviderInfo['status'], string> = { connected: 'Connected', demo: 'Estimates', 'not-configured': 'Not configured', 'requires-approval': 'Requires approval', unavailable: 'Unavailable' }
 export function Settings() {
-  const { status, offline, lang, quality, offers, currency } = useAtlas(), fps = useRef<HTMLElement>(null)
+  const { status, offline, lang, quality, offers, currency } = useAtlas(), ai = useAtlas(aiName), fps = useRef<HTMLElement>(null)
   useEffect(() => { void refreshStatus() }, [])
   useEffect(() => {
     let id = 0, frames = 0, from = performance.now()
@@ -25,8 +25,8 @@ export function Settings() {
   const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
   return <Dialog wide title={status?.public ? t('Settings') : t('Settings and connections')} onClose={() => set({ settings: false })}>
     <section className="form"><div className="field"><span>{t('Language')}</span><Tabs label={t('Language')} value={lang} options={[['en', 'English'], ['es', 'Español']]} onChange={(l: Lang) => void speak(l)} /></div><label>{t('Currency')}<select value={currency} onChange={(e) => set({ currency: e.target.value })}><CurrencyOptions /></select></label><div className="field"><span>{t('Map quality')}</span><Tabs label={t('Map quality')} value={quality} options={[['high', t('High')], ['low', t('Light')]]} onChange={(q) => set((s) => ({ quality: q, layers: { ...s.layers, terrain: q === 'high', buildings: q === 'high' } }))} /></div></section>
+    <div className="row spread"><span>{ai ? t('You are talking to {x}.', { x: t(ai) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{ai ? t('Change') : t('Connect an AI')}</Button></div>
     {!status?.public && <>
-      <div className="row spread"><span>{status?.ai.ready ? t('You are talking to {x}.', { x: t(status.ai.label!) }) : t('Simple planner, no AI.')}</span><Button onClick={() => set({ settings: false, connecting: true })}>{status?.ai.ready ? t('Change') : t('Connect an AI')}</Button></div>
       <h3>{t('Connections')}</h3>
       {offline && <p className="bad">{t('The local service is not running. Planning still works with estimates.')}</p>}
       <p className="hint">{t('Keys live in the .env file on this computer and are never sent to the browser. Restart ATLAS after editing it.')}</p>

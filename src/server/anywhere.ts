@@ -1,8 +1,7 @@
 // Cities outside the bundled ones: where they are, and what travellers wrote about them.
 import { z } from 'zod'
-import { PlanError } from '../domain/trip.ts'
-import { adopt } from '../domain/world.ts'
-import { call, ProviderError } from './net.ts'
+import type { Hands } from './agent.ts'
+import { call, ProviderError, record } from './net.ts'
 import { route } from './open.ts'
 import { chosen, listings } from './wikitext.ts'
 
@@ -35,12 +34,9 @@ export async function nearbyGuide(at: { lat: number; lon: number }) {
   return items.length ? { title: page.title, revised: page.revisions[0].timestamp.slice(0, 10), items } : null
 }
 
-/** The findCity tool of the agent: the three most likely cities, ready to be planned. */
-export async function cityIds(args: unknown) {
-  const a = z.object({ name: z.string().min(2).max(60) }).safeParse(args)
-  if (!a.success) throw new PlanError('Invalid arguments: name')
-  const list = await findPlaces(a.data.name, 'en').catch(() => { throw new PlanError('The city search did not answer') })
-  return Promise.all(list.filter((p) => p.kind !== 'country').toSorted((x, y) => y.people - x.people).slice(0, 3).map(async (p) => ({
-    cityId: await adopt(p, async (to) => (await route({ points: [p, to], mode: 'auto', avoidTolls: false, avoidFerries: false, profile: false })).legs.some((l: { hasFerry: boolean }) => l.hasFerry)), name: p.name, region: p.region, country: p.cc, people: p.people,
-  })))
+/** What the agent reaches through the server. */
+export const served: Hands = {
+  places: (name) => findPlaces(name, 'en'),
+  ferry: async (a, b) => (await route({ points: [a, b], mode: 'auto', avoidTolls: false, avoidFerries: false, profile: false })).legs.some((l: { hasFerry: boolean }) => l.hasFerry),
+  log: (op, ms, ok) => record({ id: 'agent', provider: 'agent', op, ms, ok, cached: false, error: ok ? undefined : 'refused' }),
 }

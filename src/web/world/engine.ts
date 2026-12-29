@@ -191,4 +191,3 @@ export class World {
   screenshot = (): Promise<Blob | null> => new Promise((done) => { this.map.once('render', () => this.map.getCanvas().toBlob(done, 'image/png')); this.map.triggerRepaint() })
   destroy() { this.halt(); this.map.remove() }
 }
-export const hasWebGL2 = () => { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }

@@ -48,7 +48,7 @@ export function App() {
   useEffect(() => {
     const f = () => { const phone = innerWidth < 860, wide = s.mode === 'compare'; theWorld()?.setPadding(phone ? { left: 0, right: 0, top: hero && s.front !== 'map' ? 96 : 50, bottom: s.preview ? 60 : welcome ? 330 : hero && s.front !== 'map' ? Math.max(0, innerHeight - 232) : 110 } : { left: showPanel ? (wide ? Math.min(760, innerWidth * 0.55) : s.mode === 'explore' ? 480 : 440) : 0, right: 0, top: 40, bottom: s.preview ? 60 : welcome ? 40 : 110 }) }
     f(); addEventListener('resize', f); return () => removeEventListener('resize', f)
-  }, [showPanel, welcome, hero, s.front, s.mode, s.preview, s.quality])
+  }, [showPanel, welcome, hero, s.front, s.mode, s.preview, s.globe])
   const w = () => theWorld(), askHere = () => { flushSync(() => set({ front: 'ask' })); document.getElementById('ask')?.focus() }
   return <div className={cls('app', `mode-${s.mode}`, welcome && 'is-welcome', s.preview && 'is-preview', `front-${s.front}`, !trip && !last && 'no-trip')} lang={s.lang}>
     <a className="skip" href="#panel">{t('Skip to planning')}</a>
@@ -66,11 +66,13 @@ export function App() {
       </div>
     </header>
     {showPanel && <aside id="panel" ref={panel} className="panel" aria-label={t(MODE[s.mode])}>
-      {s.mode === 'explore' && <Explore />}
-      {trip && s.mode === 'plan' && <Plan trip={trip} />}
-      {trip && s.mode === 'compare' && <Compare trip={trip} />}
-      {trip && s.mode === 'budget' && <BudgetView trip={trip} />}
-      {trip && s.mode === 'travel' && <Travel trip={trip} />}
+      {s.named < 1 ? <p className={cls('panel-body', !s.named && 'loading')} role="status">{t(s.named ? 'Part of ATLAS could not be loaded. Check your connection and reload the page.' : 'Loading')}</p> : <>
+        {s.mode === 'explore' && <Explore />}
+        {trip && s.mode === 'plan' && <Plan trip={trip} />}
+        {trip && s.mode === 'compare' && <Compare trip={trip} />}
+        {trip && s.mode === 'budget' && <BudgetView trip={trip} />}
+        {trip && s.mode === 'travel' && <Travel trip={trip} />}
+      </>}
     </aside>}
     {showPanel && (mappable || (hero && askable) || s.front === 'map') && <div className="pills">
       {(mappable || s.front === 'map') && <Button onClick={() => set({ front: s.front === 'map' ? 'panel' : 'map' })}>{s.front === 'map' ? <List size={17} aria-hidden /> : <MapIcon size={17} aria-hidden />} {s.front === 'map' ? t('Back to the list') : t('Map')}</Button>}
