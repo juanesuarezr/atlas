@@ -13,6 +13,8 @@ export type Money = z.infer<typeof Money>
 
 export const DataType = z.enum(['live', 'cached', 'estimated', 'demo', 'user'])
 export type DataType = z.infer<typeof DataType>
+/** What a price is worth today. 'expired' and 'unknown' are never stored: they follow from the trip and the clock. */
+export type Standing = DataType | 'expired' | 'unknown'
 
 export const Source = z.object({
   provider: z.string().max(80), retrievedAt: z.string().max(40), expiresAt: z.string().max(40).optional(),
@@ -22,6 +24,10 @@ export type Source = z.infer<typeof Source>
 
 export const Cabin = z.enum(['economy', 'premium', 'business', 'first'])
 export type Cabin = z.infer<typeof Cabin>
+
+/** What a price was asked for. When the trip stops matching it, the price no longer holds. */
+export const Terms = z.object({ from: isoDate, nights: z.number().int().min(0).max(200), party: z.number().int().min(1).max(12) })
+export type Terms = z.infer<typeof Terms>
 
 const offset = z.string().regex(/^[+-]\d{2}:\d{2}$/).optional()
 /** fromTz and toTz are set only for airports whose zone ATLAS does not bundle. */
@@ -34,7 +40,7 @@ export const FlightSlice = z.object({ segments: z.array(Segment).min(1).max(6), 
 export type FlightSlice = z.infer<typeof FlightSlice>
 export const FlightOffer = z.object({
   id, slices: z.array(FlightSlice).min(1).max(8), price: Money, cabin: Cabin,
-  bags: z.number().int().min(0).nullable(), refundable: z.boolean().nullable(), selfTransfer: z.boolean(), bookingUrl: httpUrl.optional(), source: Source,
+  bags: z.number().int().min(0).nullable(), refundable: z.boolean().nullable(), selfTransfer: z.boolean(), bookingUrl: httpUrl.optional(), source: Source, quoted: Terms.optional(),
 })
 export type FlightOffer = z.infer<typeof FlightOffer>
 
@@ -44,7 +50,7 @@ export const StayOffer = z.object({
   nightly: Money, capacity: z.number().int().positive(), comfort: z.number().int().min(1).max(5), rating: z.number().min(0).max(10).optional(), reviews: z.number().int().optional(),
   mandatoryFees: Money.nullable(), // per room per night. null = unknown, zero = known to be zero
   privateRoom: z.boolean(), privateBath: z.boolean(), breakfast: z.boolean(), kitchen: z.boolean(), wifi: z.boolean(), stepFree: z.boolean(), freeCancellation: z.boolean(),
-  bookingUrl: httpUrl.optional(), source: Source,
+  bookingUrl: httpUrl.optional(), source: Source, quoted: Terms.optional(),
 })
 export type StayOffer = z.infer<typeof StayOffer>
 
@@ -93,7 +99,7 @@ export const Trip = z.object({
   interests: z.array(z.enum(INTERESTS)), stepFree: z.boolean(), cabin: Cabin, airports: z.record(z.string(), z.string().regex(/^[A-Z]{3}$/)).optional(), foodLevel: z.number().int().min(50).max(300),
   stops: z.array(Stop).max(12), legs: z.array(Leg).max(12), flight: FlightOffer.nullable(), flightLocked: z.boolean(),
   items: z.array(Item).max(600), expenses: z.array(Expense).max(200), paid: z.array(z.string().max(120)).max(400), rejected: z.array(z.string().max(160)).max(200),
-  road: Road.nullable(), rationale: z.string().max(600).optional(),
+  road: Road.nullable(), prefer: z.enum(['train', 'bus', 'ferry']).optional(), rationale: z.string().max(600).optional(),
 }).superRefine((t, ctx) => {
   const ids = new Set(t.stops.map((s) => s.id))
   if (ids.size !== t.stops.length) ctx.addIssue({ code: 'custom', message: 'Duplicate stop ids' })

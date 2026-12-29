@@ -5,7 +5,7 @@ import type { LngLat } from '../domain/geo.ts'
 import { migrate } from '../domain/export.ts'
 import { mergeById } from '../domain/merge.ts'
 import { countryName, createTrip, editIdeas, parseRequest, type Constraints, type ExploreQuery } from '../domain/planner.ts'
-import { demoFlights } from '../domain/providers.ts'
+import { demoFlights, invented } from '../domain/providers.ts'
 import { fromLink, toLink } from '../domain/share.ts'
 import { localize, renamed } from './names.ts'
 import { conflicts, flightSearchFor, LockedError, PlanError, removeItem, stopSchedule, uid } from '../domain/trip.ts'
@@ -139,7 +139,7 @@ const readable = (e: unknown) => (e instanceof PlanError || e instanceof LockedE
 export function resolve(): string {
   const s = get(), trip = active()
   if (!trip) return ''
-  const next = fixAll({ trip, saved: [], rates: s.rates, actor: 'user', offers: s.offers?.offers }, s.kept ?? undefined), rest = conflicts(next).filter((c) => c.severity !== 'info'), left = rest.length
+  const next = fixAll({ trip, saved: [], rates: s.rates, actor: 'user', offers: s.offers?.offers }, s.kept ?? undefined), rest = conflicts(next).filter((c) => c.severity !== 'info'), left = rest.filter((c) => c.itemId).length
   if (next !== trip) commit(next)
   say(left ? t('{n} did not fit. Remove them or give that city another night.', { n: left }) : 'All set', { undo: next !== trip })
   return rest.map((c) => c.id).join()
@@ -150,6 +150,8 @@ export function run(name: CommandName, args: Record<string, unknown> = {}): unkn
   try {
     const r = execute(name, args, { trip, saved: Object.values(s.trips), rates: s.rates, actor: 'user', offers: s.offers?.offers })
     if (r.trip) commit(r.trip)
+    // A real price for other dates is worth nothing, but its disappearance is never silent
+    if (trip?.flight && !invented(trip.flight) && r.trip && invented(r.trip.flight)) say('The price of your flight was for the trip as it was, so it is an estimate again.', { undo: true })
     if (r.ui) perform(r.ui)
     return r.result
   } catch (e) {
@@ -196,7 +198,7 @@ export const onPerform = (f: Performer) => { performer = f }
 export function perform(action: unknown) {
   const a = UiAction.safeParse(action)
   if (!a.success) return
-  if (a.data.type === 'openView') set({ mode: a.data.mode })
+  if (a.data.type === 'openView') { const { mode, panel, stopId } = a.data; set({ mode, ...(panel ? { panel, focusPlace: null, stopId: stopId ?? null } : {}) }) }
   else if (a.data.type === 'selectMapLayer') { const { layer, visible } = a.data; set((s) => ({ layers: { ...s.layers, [layer]: visible } })) }
   else if (a.data.type === 'highlightRoute') set({ highlight: a.data.target })
   performer(a.data)

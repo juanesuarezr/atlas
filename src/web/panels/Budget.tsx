@@ -27,6 +27,7 @@ export function BudgetView({ trip }: { trip: Trip }) {
     </dl>
     <div className={cls('gauge', over && 'over')} role="img" aria-label={t('{n}% of the budget', { n: Math.round((b.total.amount / Math.max(1, trip.budget.amount)) * 100) })}><i style={{ width: `${used}%` }} /></div>
     <p className="hint">{[people > 1 && t('{x} per person', { x: about(split(b.total, people)[0]) }), t('{x} a day', { x: about(b.perDay) }), b.paid.amount > 0 && t('{x} already paid', { x: about(b.paid) })].filter(Boolean).join(', ')}</p>
+    <p className="hint">{b.real.amount ? t('{n}% of this cost has a price from you or a provider. The rest is an estimate.', { n: Math.round((b.real.amount / Math.max(1, b.subtotal.amount)) * 100) }) : t('All of it is an estimate until you save a real price in Flights or Stays.')}</p>
 
     <h3>{t('By category')}</h3>
     <ul className="bars">{b.byCategory.map(([k, m]) => <li key={k}><span>{t(k)}</span><i style={{ width: `${(m.amount / top) * 100}%` }} /><b className="mono">{about(m)}</b></li>)}<li><span>{t('contingency')}</span><i style={{ width: `${(b.contingency.amount / top) * 100}%` }} /><b className="mono">{about(b.contingency)}</b></li></ul>

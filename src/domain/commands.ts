@@ -3,10 +3,10 @@ import { budget } from './budget.ts'
 
 import { convert, digits, major } from './money.ts'
 import { addDays, clock, span } from './time.ts'
-import { explain, metrics, optimizeDay, optimizeTrip, planStop, appeal, type Alternative } from './optimize.ts'
+import { explain, metrics, optimizeDay, optimizeTrip, planStop, appeal, settle, type Alternative } from './optimize.ts'
 import { createTrip, explore, findCities, parseRequest, plain, REGIONS } from './planner.ts'
-import { connections, demoStays, rank, RANKINGS, totalMinutes } from './providers.ts'
-import { addStop, approxHop, conflicts, dayItems, fitNights, freeSlot, itemFrom, itemFromChoice, legOptions, LockedError, moveStop, patchItem, patchStop, PlanError, quoteFlights, removeItem, removeStop, setLeg, stopSchedule, swapDays, uid } from './trip.ts'
+import { connections, demoStays, invented, rank, RANKINGS, totalMinutes } from './providers.ts'
+import { addStop, approxHop, conflicts, dayItems, delay, fitNights, flightTerms, freeSlot, itemFrom, itemFromChoice, legOptions, LockedError, moveStop, patchItem, patchStop, PlanError, quoteFlights, releg, removeItem, removeStop, setLeg, stopSchedule, swapDays, uid } from './trip.ts'
 import { Cabin, INTERESTS, Mode, Choice, type FlightOffer, type Item, type Money, type Msg, type Rates, type Trip } from './types.ts'
 import { airportsNear, cities, city, findCity, placeById, places, restaurantById, restaurants } from './world.ts'
 
@@ -20,7 +20,7 @@ export const UiAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fitTrip') }),
   z.object({ type: z.literal('highlightRoute'), target: z.string().max(20) }),
   z.object({ type: z.literal('selectMapLayer'), layer: z.enum(LAYERS), visible: z.boolean() }),
-  z.object({ type: z.literal('openView'), mode: z.enum(MODES) }),
+  z.object({ type: z.literal('openView'), mode: z.enum(MODES), panel: z.enum(['overview', 'flights', 'stay', 'day', 'prepare', 'road']).optional(), stopId: z.string().max(80).optional() }),
 ])
 export type UiAction = z.infer<typeof UiAction>
 
@@ -68,14 +68,20 @@ export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
   if (a.travelers.length !== b.travelers.length) out.push(['{a} travellers becomes {b}', { a: a.travelers.length, b: b.travelers.length }])
   if (a.start !== b.start || a.days !== b.days) out.push(['Dates: {start}, {n} days', { start: b.start, n: b.days }])
   if (a.budget.currency === b.budget.currency && a.budget.amount !== b.budget.amount) out.push(['Budget goes from {money} to {money2}', { money: `${a.budget.amount}`, money2: `${b.budget.amount}` }])
-  const ta = budget(a, rates).total, tb = budget(b, rates).total
-  if (ta.currency === tb.currency && ta.amount !== tb.amount) out.push(['Estimated total goes from {money} to {money2}', { money: `${ta.amount}`, money2: `${tb.amount}` }])
+  for (const [i, l] of b.legs.entries()) { const o = a.legs[a.stops.findIndex((s, k) => s.id === b.stops[i].id && a.stops[k + 1]?.id === b.stops[i + 1].id)]; if (o && o.mode !== l.mode) out.push(['{a} to {b}: by {name}', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), name: { train: 'train', bus: 'bus', drive: 'car', flight: 'plane', ferry: 'ferry' }[l.mode] }]) }
+  const ma = metrics(a, rates), mb = metrics(b, rates), hours = Math.round((mb.minutes - ma.minutes) / 60), left = mb.conflicts - ma.conflicts
+  const old = conflicts(b).filter((c) => c.id.startsWith('price-') && !conflicts(a).some((x) => x.id === c.id)).length
+  if (old) out.push([old === 1 ? '1 of your prices needs checking again' : '{n} of your prices need checking again', { n: old }])
+  if (hours) out.push([hours < 0 ? '{n}h less in transit' : '{n}h more in transit', { n: Math.abs(hours) }])
+  if (left > 0) out.push(['{n} plans no longer fit and need attention', { n: left }])
+  if (a.budget.currency === b.budget.currency && ma.total !== mb.total) out.push(['Estimated total goes from {money} to {money2}', { money: `${ma.total}`, money2: `${mb.total}` }])
   return out
 }
 
 const constraints = z.object({
   budget: z.number().positive().max(1e12).optional().describe('New total in whole units of the trip currency: 4000 means $4,000'), strict: z.boolean().optional(), days: z.number().int().min(1).max(180).optional(), start: z.iso.date().optional(), travelers: z.number().int().min(1).max(12).optional(),
   interests: z.array(z.enum(INTERESTS)).optional(), stepFree: z.boolean().optional(), cabin: Cabin.optional(), returnHome: z.boolean().optional().describe('false for a one-way trip'), foodLevel: z.number().int().min(50).max(300).optional().describe('Daily food allowance in percent of the city average'), contingencyPct: z.number().int().min(0).max(50).optional(), originId: cityId.optional(),
+  prefer: z.enum(['train', 'bus', 'ferry', 'any']).optional().describe('Preferred way between cities, used wherever it exists'),
   airport: z.object({ cityId, code: z.string().regex(/^[A-Z]{3}$/) }).optional().describe('Use another airport for one city'),
 })
 /** Keeps the fare family the traveller had chosen when dates, party or cities change. */
@@ -89,14 +95,14 @@ export function requote(t: Trip): Trip {
 export const COMMANDS = {
   // --- read
   getTripState: define('read', 'Current trip: dates, stops, activities with ids, locks, flight.', z.object({}), (c) => ({ result: tripState(need(c)) })),
-  getTripBudget: define('read', 'Estimated budget by category, with unknown costs.', z.object({}), (c) => { const t = need(c), b = budget(t, c.rates); return { result: { total: cash(b.total), remaining: cash(b.remaining), perPerson: cash(b.perPerson), byCategory: b.byCategory.map(([k, m]) => [k, cash(m)]), missing: b.unknowns.map((m) => text(m, t.budget.currency)) } } }),
+  getTripBudget: define('read', 'Estimated budget by category, with unknown costs.', z.object({}), (c) => { const t = need(c), b = budget(t, c.rates); return { result: { total: cash(b.total), remaining: cash(b.remaining), perPerson: cash(b.perPerson), byCategory: b.byCategory.map(([k, m]) => [k, cash(m)]), partAlreadyQuoted: cash(b.real), missing: b.unknowns.map((m) => text(m, t.budget.currency)) } } }),
   searchDestinations: define('read', 'Ranks destinations by budget, interests, region and month using estimated fares.', z.object({ region: z.enum(Object.keys(REGIONS) as [string]).optional(), interests: z.array(z.enum(INTERESTS)).default([]), days: z.number().int().min(2).max(120).default(10), start: z.iso.date().optional(), maxFlightHours: z.number().positive().optional(), warm: z.boolean().optional() }), (c, a) => {
     const t = c.trip
-    return { result: explore({ ...a, originId: t?.originId ?? 'bogota', start: a.start ?? t?.start ?? addDays((c.now ?? new Date()).toISOString().slice(0, 10), 75), travelers: t?.travelers.length ?? 1, children: 0, budget: t?.budget ?? null }, c.rates).slice(0, 8).map((x) => ({ city: x.city.id, estimatedTotal: cash(x.total), flightHours: Math.round(x.hours), typicalHighC: x.hi, dataType: 'demo' })) }
+    return { result: explore({ ...a, originId: t?.originId ?? 'bogota', start: a.start ?? t?.start ?? addDays((c.now ?? new Date()).toISOString().slice(0, 10), 75), travelers: t?.travelers.length ?? 1, children: 0, budget: t?.budget ?? null }, c.rates).slice(0, 8).map((x) => ({ city: x.city.id, estimatedTotal: cash(x.total), flightHours: Math.round(x.hours), typicalHighC: x.hi, dataType: 'estimated' })) }
   }),
   searchFlights: define('read', 'Flight offers for the current trip dates. Returns ids for selectFlight.', z.object({ by: z.enum(RANKINGS).default('best') }), (c, a) => { const t = need(c); return { result: rank(c.offers ?? quoteFlights(t), a.by, t.travelers.length).map(flightSummary) } }),
   refreshFlightOffer: define('read', 'Checks whether the chosen flight is still offered at the same price.', z.object({}), (c) => { const t = need(c), o = (c.offers ?? quoteFlights(t)).find((x) => x.id === t.flight?.id); return { result: o ? { available: true, price: o.price, changed: o.price.amount !== t.flight!.price.amount } : { available: false } } }),
-  searchAccommodation: define('read', 'Price levels for staying in a stop, cheapest first. ATLAS estimates, not real properties.', z.object({ stopId }), (c, a) => ({ result: demoStays(city(stopOf(need(c), a.stopId).cityId)).toSorted((x, y) => x.nightly.amount - y.nightly.amount).map((s) => ({ stayId: s.id, name: s.name, kind: s.kind, nightly: cash(s.nightly), near: s.near, dataType: 'demo' })) })),
+  searchAccommodation: define('read', 'Price levels for staying in a stop, cheapest first. ATLAS estimates, not real properties.', z.object({ stopId }), (c, a) => ({ result: demoStays(city(stopOf(need(c), a.stopId).cityId)).toSorted((x, y) => x.nightly.amount - y.nightly.amount).map((s) => ({ stayId: s.id, name: s.name, kind: s.kind, nightly: cash(s.nightly), near: s.near, dataType: 'estimated' })) })),
   searchAttractions: define('read', 'Real attractions in a city (Wikidata, OpenStreetMap), best match first.', z.object({ cityId, category: z.string().max(30).optional() }), (c, a) => ({ result: places.filter((p) => p.cityId === a.cityId && (!a.category || p.category === a.category)).sort((x, y) => appeal(y, c.trip?.interests ?? []) - appeal(x, c.trip?.interests ?? [])).slice(0, 14).map((p) => ({ placeId: p.id, name: p.name, category: p.category, hours: p.hours ?? 'unknown' })) })),
   searchRestaurants: define('read', 'Real restaurants in a city (OpenStreetMap). Table availability is not known.', z.object({ cityId, cuisine: z.string().max(30).optional(), diet: z.enum(['vegetarian', 'vegan', 'gluten_free', 'halal', 'kosher']).optional() }), (_, a) => ({ result: restaurants.filter((r) => r.cityId === a.cityId && (!a.cuisine || r.cuisine.some((x) => x.includes(a.cuisine!.toLowerCase()))) && (!a.diet || r.diet.includes(a.diet))).slice(0, 14).map((r) => ({ placeId: r.id, name: r.name, cuisine: r.cuisine, hours: r.hours })) })),
   calculateRoute: define('read', 'Distance and time between two cities by the default mode.', z.object({ from: cityId, to: cityId }), (c, a) => ({ result: legOptions(a.from, a.to, c.trip?.start ?? '2027-03-01').map((l) => ({ mode: l.mode, time: span(l.minutes), km: l.km, price: cash(l.price), dataType: l.source.dataType }))[0] ?? { error: 'No plausible connection' } })),
@@ -107,7 +113,7 @@ export const COMMANDS = {
     const h = approxHop(x, y, city(x.cityId)); return { result: { mode: h.mode, minutes: h.minutes, km: +h.km.toFixed(1), basis: 'approximation from distance, not a measured route' } }
   }),
   checkScheduleConflicts: define('read', 'Problems in the itinerary, each with a possible fix.', z.object({}), (c) => ({ result: conflicts(need(c)).map((x) => ({ severity: x.severity, problem: text(x.msg, need(c).budget.currency), itemId: x.itemId, fix: x.fix && { tool: x.fix.command, args: x.fix.args } })) })),
-  checkBudgetConstraints: define('read', 'Whether the estimate fits the budget.', z.object({}), (c) => { const t = need(c), b = budget(t, c.rates); return { result: { budget: cash(t.budget), strict: t.budgetStrict, estimated: cash(b.total), remaining: cash(b.remaining), fits: b.remaining.amount >= 0 } } }),
+  checkBudgetConstraints: define('read', 'Whether the estimate fits the budget.', z.object({}), (c) => { const t = need(c), b = budget(t, c.rates); return { result: { budget: cash(t.budget), strict: t.budgetStrict, estimated: cash(b.total), remaining: cash(b.remaining), fits: b.remaining.amount < 0 ? false : b.unknowns.length ? 'only without the costs listed in notCounted' : true, notCounted: b.unknowns.map((m) => text(m, t.budget.currency)) } } }),
   optimizeItinerary: define('read', 'Runs the deterministic optimizer. Returns alternatives; use createTripAlternative to propose one.', z.object({}), (c) => { const t = need(c), cur = t.budget.currency, r = optimizeTrip(t, c.rates); c.alternatives = r.alternatives; return { result: { status: r.status, reason: r.reason && text(r.reason, cur), alternatives: r.alternatives.map((x) => ({ strategy: x.strategy, total: cash({ amount: x.metrics.total, currency: cur }), transitHours: Math.round(x.metrics.minutes / 60), why: x.why.map((m) => text(m, cur)) })), relax: r.relax.map((x) => text(x.msg, cur)) } } }),
   compareTripAlternatives: define('read', 'Metrics for the current trip next to saved scenarios.', z.object({}), (c) => { const t = need(c); return { result: [t, ...c.saved.filter((x) => x.groupId === t.groupId && x.id !== t.id)].slice(0, 6).map((x) => { const m = metrics(x, c.rates); return { name: x.name, total: cash({ amount: m.total, currency: x.budget.currency }), transitHours: Math.round(m.minutes / 60), connections: m.connections, freeHours: m.freeHours } }) } }),
 
@@ -122,7 +128,7 @@ export const COMMANDS = {
   removeDestination: define('edit', 'Removes a stop and its activities.', z.object({ stopId }), (c, a) => { const t = need(c); t.items.filter((i) => i.stopId === a.stopId).forEach((i) => guard(c, i)); const next = removeStop(t, a.stopId); return { trip: !next.stops.length || t.flightLocked ? { ...next, flight: next.stops.length ? next.flight : null } : requote(next), result: 'Removed' } }),
   moveDestination: define('edit', 'Moves a stop to another position in the route.', z.object({ stopId, position: z.number().int().min(0).max(12) }), (c, a) => { const t = need(c), next = moveStop(t, a.stopId, a.position); return { trip: t.flightLocked ? next : requote(next), result: 'Moved' } }),
   setNights: define('edit', 'Changes the nights of one stop. Other stops are not touched.', z.object({ stopId, nights: z.number().int().min(1).max(120) }), (c, a) => ({ trip: patchStop(need(c), a.stopId, { nights: a.nights }), result: 'Changed' })),
-  selectFlight: define('edit', 'Chooses a flight offer by id.', z.object({ offerId: z.string().max(200) }), (c, a) => { const t = need(c); if (t.flightLocked) throw new LockedError('The flight is locked'); const o = (c.offers ?? []).concat(quoteFlights(t)).find((x) => x.id === a.offerId); if (!o) throw new PlanError('That offer is no longer available. Search again.'); const next = { ...t, flight: o }; try { return { trip: fitNights(next), result: 'Selected' } } catch { return { trip: next, result: 'Selected, but nights need attention' } } }),
+  selectFlight: define('edit', 'Chooses a flight offer by id.', z.object({ offerId: z.string().max(200) }), (c, a) => { const t = need(c); if (t.flightLocked) throw new LockedError('The flight is locked'); const o = (c.offers ?? []).concat(quoteFlights(t)).find((x) => x.id === a.offerId); if (!o) throw new PlanError('That offer is no longer available. Search again.'); const next = { ...t, flight: invented(o) ? o : { ...o, quoted: flightTerms(t) } }; try { return { trip: fitNights(next), result: 'Selected' } } catch { return { trip: next, result: 'Selected, but nights need attention' } } }),
   selectStay: define('edit', 'Chooses where to stay in a stop.', z.object({ stopId, stayId: z.string().max(80) }), (c, a) => { const t = need(c), s = demoStays(city(stopOf(t, a.stopId).cityId)).find((x) => x.id === a.stayId); if (!s) throw new PlanError('Property not found'); return { trip: patchStop(t, a.stopId, { stay: s }), result: 'Selected' } }),
   setTransport: define('edit', 'Changes how to travel from one stop to the next.', z.object({ stopId, mode: Mode }), (c, a) => {
     const t = need(c), i = t.stops.findIndex((s) => s.id === a.stopId)
@@ -161,18 +167,21 @@ export const COMMANDS = {
     if (a.travelers && a.travelers !== t.travelers.length) next.travelers = Array.from({ length: a.travelers }, (_, i) => t.travelers[i] ?? { id: uid('p'), name: `Traveller ${i + 1}`, type: 'adult' })
     if (a.airport) { const c = findCity(a.airport.cityId); if (!c || !airportsNear(c).some((x) => x.code === a.airport!.code)) throw new PlanError('That airport does not serve this city'); next.airports = { ...t.airports, [c.id]: a.airport.code } }
     const reprices = !!a.airport || next.days !== t.days || next.start !== t.start || next.cabin !== t.cabin || next.returnHome !== t.returnHome || next.originId !== t.originId || next.travelers.length !== t.travelers.length
+    if (a.prefer) next = releg({ ...next, prefer: a.prefer === 'any' ? undefined : a.prefer })
     if (reprices && t.stops.length) next = t.flightLocked || !t.flight ? fitNights(next) : requote(next)
     return { trip: next, result: 'Updated' }
   }),
   requoteFlights: define('edit', 'Prices the flights again for the current route and dates.', z.object({}), (c) => ({ trip: requote(need(c)), result: 'Priced' })),
   fitNights: define('edit', 'Adjusts nights so they match the flight dates.', z.object({ keep: z.string().max(100).optional() }), (c, a) => ({ trip: fitNights(need(c), a.keep), result: 'Adjusted' })),
-  createTripAlternative: define('edit', 'Proposes one of the plans returned by optimizeItinerary as a separate scenario.', z.object({ strategy: z.enum(['balanced', 'cheapest', 'fastest', 'comfort']) }), (c, a) => { const t = need(c), alt = (c.alternatives ?? optimizeTrip(t, c.rates).alternatives).find((x) => x.strategy === a.strategy); if (!alt) throw new PlanError('That strategy gives the same plan as another one'); return { trip: alt.trip, result: explain(t, metrics(t, c.rates), alt.trip, alt.metrics).map((m) => text(m, t.budget.currency)) } }),
+  reportDelay: define('edit', 'Something on the way runs late or was missed. Moves what follows and keeps bookings where they are.', z.object({ target: z.string().max(100).describe('"flight-0" for the way out, "flight-1" for the way back, "leg-" plus the stop id for a connection'), minutes: z.number().int().min(5).max(4320) }), (c, a) => ({ trip: settle(delay(need(c), a.target, a.minutes)), result: 'Moved what follows' })),
+  replaceActivity: define('edit', 'An activity cannot happen. Removes it and fills that time with something open nearby.', z.object({ itemId }), (c, a) => { const t = need(c), i = itemOf(c, a.itemId), rest = removeItem({ ...t, items: t.items.map((x) => (x.id === i.id ? { ...x, locked: false } : x)) }, i.id), next = planStop(rest, i.stopId, Math.min(5, dayItems(t, i.stopId, i.day).filter((x) => x.category !== 'restaurant').length || 1), i.day); return { trip: next, result: next.items.length > rest.items.length ? 'Replaced' : 'Removed: nothing else fits' } }),
+  createTripAlternative: define('edit', 'Proposes one of the plans returned by optimizeItinerary as a separate scenario.', z.object({ strategy: z.enum(['balanced', 'cheapest', 'fastest', 'comfort', 'immersive']) }), (c, a) => { const t = need(c), alt = (c.alternatives ?? optimizeTrip(t, c.rates).alternatives).find((x) => x.strategy === a.strategy); if (!alt) throw new PlanError('That strategy gives the same plan as another one'); return { trip: alt.trip, result: explain(t, metrics(t, c.rates), alt.trip, alt.metrics).map((m) => text(m, t.budget.currency)) } }),
 
   // --- interface
   focusMap: define('ui', 'Moves the camera to a city or place.', z.object({ cityId: cityId.optional(), placeId: z.string().max(80).optional() }), (_, a) => { const p = a.placeId ? (placeById.get(a.placeId) ?? restaurantById.get(a.placeId)) : a.cityId ? findCity(a.cityId) : undefined; if (!p) throw new PlanError('Unknown place'); return { result: 'Camera requested', ui: { type: 'focusMap', lat: p.lat, lon: p.lon, zoom: a.placeId ? 15 : 11, label: p.name } } }),
   highlightRoute: define('ui', 'Highlights the flight or a leg on the globe.', z.object({ target: z.string().regex(/^(flight|leg-\d{1,2})$/) }), (_, a) => ({ result: 'Highlighted', ui: { type: 'highlightRoute', target: a.target } })),
   selectMapLayer: define('ui', 'Shows or hides a map layer.', z.object({ layer: z.enum(LAYERS), visible: z.boolean() }), (_, a) => ({ result: 'Done', ui: { type: 'selectMapLayer', ...a } })),
-  openView: define('ui', 'Opens a part of the application.', z.object({ mode: z.enum(MODES) }), (_, a) => ({ result: 'Opened', ui: { type: 'openView', mode: a.mode } })),
+  openView: define('ui', 'Opens a part of the application.', z.object({ mode: z.enum(MODES), panel: z.enum(['overview', 'flights', 'stay', 'day', 'prepare', 'road']).optional(), stopId: stopId.optional() }), (_, a) => ({ result: 'Opened', ui: { type: 'openView', ...a } })),
 } satisfies Record<string, Command>
 export type CommandName = keyof typeof COMMANDS
 
@@ -190,7 +199,7 @@ export function fixAll(ctx: Ctx & { trip: Trip }, keep?: string): Trip {
   let trip = ctx.trip
   const tried = new Set<string>()
   for (;;) {
-    const list = conflicts(trip).filter((c) => c.severity !== 'info' && c.fix && !tried.has(c.id + JSON.stringify(c.fix.args)))
+    const list = conflicts(trip).filter((c) => c.severity !== 'info' && c.fix && c.fix.command !== 'openView' && !tried.has(c.id + JSON.stringify(c.fix.args)))
     const next = list.find((c) => !c.itemId) ?? list[0]
     if (!next || tried.size > 200) return trip
     tried.add(next.id + JSON.stringify(next.fix!.args))
@@ -222,6 +231,8 @@ export function interpretEdit(textIn: string, ctx: Ctx, currency = 'USD'): Edits
   if (said('{n} days long') && !stay.size && !(loose && named.length)) change.days = p.days
   if (said('{n} traveller')) change.travelers = p.travelers
   if (said('Dates are open')) change.start = p.start
+  if (p.prefer) change.prefer = p.prefer
+  if (p.cabin) change.cabin = p.cabin
   if (p.interests.length && !named.length) change.interests = [...new Set([...t.interests, ...p.interests])]
   if (Object.keys(change).length) out.push({ command: 'updateTripConstraints', args: change })
   if (/optimi|cheaper|faster|mas barato/.test(s)) out.push({ command: 'optimizeItinerary', args: {} })

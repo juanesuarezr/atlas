@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { budget } from './budget.ts'
 import { greatCircle } from './geo.ts'
 import { digits } from './money.ts'
-import { demoSource, hasPlace, invented } from './providers.ts'
+import { demoSource, guessedTimes, hasPlace, invented } from './providers.ts'
 import { instants, stopSchedule, uid } from './trip.ts'
 import { SCHEMA_VERSION, Trip, type Rates } from './types.ts'
 import { airports, cities, city, groundLeg } from './world.ts'
@@ -50,7 +50,7 @@ const icsDate = (d: Date | string) => new Date(d).toISOString().replace(/[-:]|\.
 const fold = (l: string) => { const b = new TextEncoder().encode(l); if (b.length <= 74) return l; const out: string[] = []; let cur = '', n = 0; for (const ch of l) { const w = new TextEncoder().encode(ch).length; if (n + w > 73) { out.push(cur); cur = ''; n = 0 } cur += ch; n += w } return [...out, cur].join('\r\n ') }
 export function toIcs(t: Trip): string {
   const events: { uid: string; a: Date | string; b: Date | string; title: string; at?: string; note?: string }[] = []
-  t.flight?.slices.forEach((s, i) => s.segments.forEach((g, k) => events.push({ uid: `flight-${i}-${k}`, a: g.depart, b: g.arrive, title: `Flight ${g.from} to ${g.to}${invented(t.flight) ? ' (estimated time, not booked)' : t.flight!.source.dataType === 'demo' ? ' (demo, not booked)' : ''}`, at: airports[g.from]?.name })))
+  t.flight?.slices.forEach((s, i) => s.segments.forEach((g, k) => events.push({ uid: `flight-${i}-${k}`, a: g.depart, b: g.arrive, title: `Flight ${g.from} to ${g.to}${guessedTimes(t.flight) ? ' (estimated time, not booked)' : t.flight!.source.dataType === 'demo' ? ' (demo, not booked)' : ''}`, at: airports[g.from]?.name })))
   for (const s of stopSchedule(t)) for (const i of t.items) if (i.stopId === s.stop.id) { const [a, b] = instants(s, i); events.push({ uid: i.id, a, b, title: i.title, at: s.city.name, note: [i.status, i.notes].filter(Boolean).join('. ') }) }
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ATLAS//Trip//EN', `X-WR-CALNAME:${icsText(t.name)}`, ...events.flatMap((e) => ['BEGIN:VEVENT', `UID:${e.uid}.${t.id}@atlas.local`, `DTSTAMP:${icsDate(t.updatedAt)}`, `DTSTART:${icsDate(e.a)}`, `DTEND:${icsDate(e.b)}`, `SUMMARY:${icsText(e.title)}`, ...(e.at ? [`LOCATION:${icsText(e.at)}`] : []), ...(e.note ? [`DESCRIPTION:${icsText(e.note)}`] : []), 'END:VEVENT']), 'END:VCALENDAR', ''].map(fold).join('\r\n')
 }

@@ -1,9 +1,10 @@
-import { Luggage, Lock, LockOpen, RefreshCw } from 'lucide-react'
+import { ChevronDown, Luggage, Lock, LockOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { bestScore, connections, expired, invented, rank, RANKINGS, totalMinutes, type Ranking } from '../../domain/providers.ts'
+import type { FlightSearch } from '../../domain/providers.ts'
+import { bestScore, connections, expired, flightDates, guessedTimes, invented, rank, RANKINGS, totalMinutes, type Ranking } from '../../domain/providers.ts'
 import { local, span } from '../../domain/time.ts'
-import { airportOf, flightSearchFor, uid } from '../../domain/trip.ts'
-import type { Cabin, FlightOffer, Trip } from '../../domain/types.ts'
+import { airportOf, flightSearchFor, flightTerms, withOwnFlight, type OwnTimes } from '../../domain/trip.ts'
+import type { Cabin, FlightOffer, Money, Trip } from '../../domain/types.ts'
 import { airports, airportsNear, arriveZone, city, departZone } from '../../domain/world.ts'
 import { api, commit, patch, run, say, searchOffers, set, useAtlas } from '../store.ts'
 import { date, num, t, time } from '../i18n.ts'
@@ -32,7 +33,7 @@ export function Flights({ trip }: { trip: Trip }) {
     try {
       const r = await api<{ offer: FlightOffer | null }>('flights/refresh', { offer: trip.flight, search: q })
       if (!r.offer) say('This offer is no longer available.', { bad: true })
-      else { const changed = r.offer.price.amount !== trip.flight.price.amount; commit({ ...trip, flight: r.offer }); say(changed ? 'The price changed and your budget was updated.' : 'Still available at the same price.') }
+      else { const changed = r.offer.price.amount !== trip.flight.price.amount; commit({ ...trip, flight: { ...r.offer, quoted: flightTerms(trip) } }); say(changed ? 'The price changed and your budget was updated.' : 'Still available at the same price.') }
     } catch (e) { say((e as Error).message, { bad: true }) } finally { setChecking(false) }
   }
   const settings = <>
@@ -53,8 +54,8 @@ export function Flights({ trip }: { trip: Trip }) {
       {head}
       <Outside links={flightLinks(go.from, go.to, go.date, round ? back.date : undefined)} note={back && !round ? t('Real prices, {x}', { x: `${go.from} → ${go.to}` }) : t('Real prices for your dates')} />
       {back && !round && <Outside links={flightLinks(back.from, back.to, back.date)} note={t('Real prices, {x}', { x: `${back.from} → ${back.to}` })} />}
-      {own ? <div className="row spread own-price"><p><strong>{t('Your price: {x}', { x: show(trip.flight!.price) })}</strong></p><Button onClick={() => { patch({ flightLocked: false }); run('requoteFlights') }}>{t('Remove')}</Button></div>
-        : <><h3>{t('Already found it?')}</h3><OwnPrice label={party === 1 ? t('Total price') : t('Total price for all {n}', { n: party })} onSave={(price) => { patch({ flight: { ...(trip.flight ?? all[0]), id: uid('own'), price, bags: null, refundable: null, source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' } }, flightLocked: true }); say('Saved. Your budget now uses this price.') }} /></>}
+      {own ? <div className="row spread own-price"><p><strong>{t('Your price: {x}', { x: show(trip.flight!.price) })}</strong><small>{guessedTimes(trip.flight) ? t('The hours are still an estimate') : trip.flight!.slices.map((s) => { const a = s.segments[0], b = s.segments.at(-1)!; return `${a.from} ${date(local(a.depart, departZone(a)).date)} ${time(a.depart, departZone(a))} → ${b.to} ${time(b.arrive, arriveZone(b))}` }).join(', ')}</small></p><Button onClick={() => { patch({ flightLocked: false }); run('requoteFlights') }}>{t('Remove')}</Button></div>
+        : <OwnFlight trip={trip} q={q} />}
       {!own && <><h3>{t('Meanwhile, an estimate')}</h3><p className="hint">{t('Calculated by ATLAS from the distance and the season. Nobody sells these: they only fill the budget and the calendar.')}</p>
         <ul className="offers estimates">{rank(all, 'fastest', party).map((o) => { const on = trip.flight?.id === o.id, n = Math.max(...o.slices.map((x) => x.segments.length - 1)); return <li key={o.id} className={cls(on && 'on')}><div className="row spread"><span><strong>{n ? t('Up to {n} connections each way', { n }) : t('Nonstop')}</strong><small>{round || !back ? t('about {x} each way', { x: rough(totalMinutes(o) / o.slices.length) }) : o.slices.map((x) => `${x.segments[0].from} → ${x.segments.at(-1)!.to} ${rough(x.minutes)}`).join(', ')}, {t('about {x}', { x: about(o.price) })}</small></span><Button disabled={on || trip.flightLocked} onClick={() => run('selectFlight', { offerId: o.id })}>{on ? t('In your plan') : t('Use')}</Button></div></li> })}</ul>
         {!all.length && <p className="empty">{t('No provider returned offers for this route.')}</p>}</>}
@@ -91,6 +92,23 @@ export function Flights({ trip }: { trip: Trip }) {
       </li>
     })}</ul>
   </>
+}
+
+/** The price found elsewhere and, when the traveller has them, the real hours: they decide how much of the first and last day is free. */
+function OwnFlight({ trip, q }: { trip: Trip; q: FlightSearch }) {
+  const party = trip.travelers.length, [open, setOpen] = useState(false), [rows, setRows] = useState(() => q.slices.map((s, i) => ({ day: s.date, leaves: '', lands: trip.flight ? flightDates(trip.flight)[i]?.arrive.date ?? s.date : s.date, at: '', number: '' })))
+  const put = (i: number, p: Partial<(typeof rows)[number]>) => setRows(rows.map((x, k) => (k === i ? { ...x, ...p } : x))), whole = rows.every((x) => x.day && x.leaves && x.lands && x.at)
+  const times = rows.map((x): OwnTimes => ({ depart: `${x.day}T${x.leaves}`, arrive: `${x.lands}T${x.at}`, number: x.number }))
+  const save = (price: Money) => { try { if (open && !whole) return say('Complete the hours of every flight, or close that section.', { bad: true }); commit(withOwnFlight(trip, price, open ? times : undefined)); say(open ? 'Saved. Your calendar and budget now use this flight.' : 'Saved. Your budget now uses this price.', { undo: true }) } catch (e) { say((e as Error).message, { bad: true }) } }
+  const fold = <button key="fold" type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={15} aria-hidden /> {t('I know the hours')}</button>
+  return <><h3>{t('Already found it?')}</h3>
+    {open && fold}
+    {open && q.slices.map((s, i) => <fieldset key={i} className="form hours"><legend>{s.from} → {s.to}</legend>
+      <label>{t('Leaves')}<input type="date" value={rows[i].day} onChange={(e) => put(i, { day: e.target.value })} /></label><label>{t('Local time')}<input type="time" value={rows[i].leaves} onChange={(e) => put(i, { leaves: e.target.value })} /></label>
+      <label>{t('Lands')}<input type="date" value={rows[i].lands} onChange={(e) => put(i, { lands: e.target.value })} /></label><label>{t('Local time there')}<input type="time" value={rows[i].at} onChange={(e) => put(i, { at: e.target.value })} /></label>
+      <label>{t('Flight number (optional)')}<input maxLength={12} autoCapitalize="characters" autoComplete="off" onChange={(e) => put(i, { number: e.target.value.trim() })} /></label></fieldset>)}
+    <OwnPrice label={party === 1 ? t('Total price') : t('Total price for all {n}', { n: party })} onSave={save} />
+    {!open && fold}</>
 }
 
 function Slice({ slice }: { slice: FlightOffer['slices'][number] }) {

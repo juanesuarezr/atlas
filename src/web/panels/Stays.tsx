@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { distanceKm } from '../../domain/geo.ts'
 import { rooms } from '../../domain/budget.ts'
 import { scoreStays } from '../../domain/optimize.ts'
-import { demoStays, invented } from '../../domain/providers.ts'
+import { demoStays, invented, standing } from '../../domain/providers.ts'
 import { span } from '../../domain/time.ts'
 import { times } from '../../domain/money.ts'
-import { pickStay, stopSchedule, uid } from '../../domain/trip.ts'
+import { pickStay, stayTerms, stopSchedule, uid, type StopDates } from '../../domain/trip.ts'
 import type { Money, StayOffer, Trip } from '../../domain/types.ts'
 import { city } from '../../domain/world.ts'
 import { t } from '../i18n.ts'
@@ -37,26 +37,26 @@ function StaysIn({ trip, stop }: { trip: Trip; stop: Trip['stops'][number] }) {
   const hotels = useHotels({ cityId: stop.cityId, from: sched.arrive, nights: stop.nights, guests: trip.travelers.length, originId: trip.originId }), real = hotels?.stays.length ? hotels.stays : null
   const links = <Outside links={searchLinks(city(stop.cityId).name, sched.arrive, sched.depart, trip.travelers.length).sleep} note={t('Real prices for your dates')} />, top = <><h2>{t('Where should I stay?')}</h2><StopTabs trip={trip} /></>
   if (!hotels) return <>{top}{links}<p className="loading" role="status">{t('Looking for hotels on your dates')}</p></>
-  return real ? <Hotels trip={trip} stop={stop} real={real}>{top}{links}</Hotels> : <>{top}<StayEstimate trip={trip} stop={stop} links={links} failed={!!hotels.error} /></>
+  return real ? <Hotels trip={trip} stop={stop} sched={sched} real={real}>{top}{links}</Hotels> : <>{top}<StayEstimate trip={trip} stop={stop} sched={sched} links={links} failed={!!hotels.error} /></>
 }
 
 /** Without a real provider there are no hotels to rank: the area that suits the plan, the way to real prices, and a place to write the one found. */
-function StayEstimate({ trip, stop, links, failed }: { trip: Trip; stop: Trip['stops'][number]; links: ReactNode; failed: boolean }) {
+function StayEstimate({ trip, stop, sched, links, failed }: { trip: Trip; stop: Trip['stops'][number]; sched: StopDates; links: ReactNode; failed: boolean }) {
   const { show, about } = useMoney(), c = city(stop.cityId), near = heart(trip, stop.id), party = trip.travelers.length, mine = stop.stay && !invented(stop.stay) ? stop.stay : null
   const put = (stay: StayOffer | null) => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay } : x)) })
-  const save = (nightly: Money, name: string) => { put({ ...demoStays(c)[1], id: uid('own'), name, nightly, capacity: party, source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' } }); say('Saved. Your budget now uses this price.') }
+  const save = (nightly: Money, name: string) => { put({ ...demoStays(c)[1], id: uid('own'), name, nightly, capacity: party, mandatoryFees: null, quoted: stayTerms(trip, sched), source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' } }); say('Saved. Your budget now uses this price.') }
   return <>
     {near && <div className="ask"><p>{t('Your plans in {x} are around {y}. Look for a place near there and you will move less.', { x: c.name, y: near.title })}</p></div>}
     {links}
     {failed && <p className="hint">{t('Real hotels could not be loaded.')}</p>}
-    {mine ? <div className="row spread own-price"><p><strong>{mine.name}</strong><small>{t('{x} a night', { x: show(mine.nightly) })}</small></p><Button disabled={stop.locked} onClick={() => put(pickStay(trip, stop.cityId))}>{t('Remove')}</Button></div>
+    {mine ? <div className="row spread own-price"><p><strong>{mine.name}</strong><small>{t('{x} a night', { x: show(mine.nightly) })}</small></p><Tag type={standing(mine, stayTerms(trip, sched))} />{mine.quoted && standing(mine, stayTerms(trip, sched)) === 'expired' && <Button onClick={() => put({ ...mine, quoted: stayTerms(trip, sched), source: { ...mine.source, retrievedAt: new Date().toISOString() } })}>{t('Same price')}</Button>}<Button disabled={stop.locked} onClick={() => put(pickStay(trip, stop.cityId))}>{t('Remove')}</Button></div>
       : !stop.locked && <><h3>{t('Already found it?')}</h3><OwnPrice key={stop.id} named={t('Name of the place')} label={party === 1 ? t('Price per night') : t('Price per night for all {n}', { n: party })} onSave={save} /></>}
     {!mine && <><h3>{t('Meanwhile, an estimate')}</h3><p className="hint">{t('What each level usually costs a night in {x}. They are not real places: they only fill the budget.', { x: c.name })}</p>
       <ul className="offers estimates">{demoStays(c).map((s) => { const on = stop.stay?.id === s.id, n = rooms(s, party); return <li key={s.id} className={cls(on && 'on')}><div className="row spread"><span><strong>{t(s.name)}</strong><small>{t('about {x} a night', { x: about(times(s.nightly, n)) })}{n > 1 && `, ${t('{n} rooms', { n })}`}</small></span><Button disabled={on || stop.locked} onClick={() => run('selectStay', { stopId: stop.id, stayId: s.id })}>{on ? t('In your plan') : t('Use')}</Button></div></li> })}</ul></>}
   </>
 }
 
-function Hotels({ trip, stop, real, children }: { trip: Trip; stop: Trip['stops'][number]; real: StayOffer[]; children: ReactNode }) {
+function Hotels({ trip, stop, sched, real, children }: { trip: Trip; stop: Trip['stops'][number]; sched: StopDates; real: StayOffer[]; children: ReactNode }) {
   const focusPlace = useAtlas((s) => s.focusPlace), { show } = useMoney()
   useEffect(() => { set({ hotels: { stopId: stop.id, list: real } }); return () => set({ hotels: null }) }, [real, stop.id])
   const [on, setOn] = useState<Filter[]>([]), [max, setMax] = useState(0), [sort, setSort] = useState<'fit' | 'price'>('fit'), [far, setFar] = useState(0)
@@ -92,14 +92,14 @@ function Hotels({ trip, stop, real, children }: { trip: Trip; stop: Trip['stops'
     {!!planned && <Button disabled={busy || walks?.key === key} onClick={measure}>{busy ? t('Measuring walking routes') : walks?.key === key ? t('Walking times measured') : t('Measure real walking times')}</Button>}
     {!list.length && <p className="empty">{t('No place passes these filters.')}</p>}
     <ul className="offers">{list.map((s) => {
-      const { stay } = s, mine = stop.stay?.id === stay.id, w = walks?.key === key ? walks.minutes[stay.id] : undefined
+      const { stay } = s, mine = stop.stay?.id === stay.id, old = mine && standing(stop.stay!, stayTerms(trip, sched)) === 'expired', w = walks?.key === key ? walks.minutes[stay.id] : undefined
       return <li key={stay.id} id={`stay-${stay.id}`} className={cls(mine && 'on', focusPlace === stay.id && 'hover')} onMouseEnter={() => set({ focusPlace: stay.id })}>
         <div className="row spread"><strong>{stay.name}</strong><Tag type={stay.source.dataType} /></div>
         <small>{stars(stay)}{stay.near && `, ${t('near {x}', { x: stay.near })}`}</small>
         <dl className="cost"><div><dt>{t('{n} nights', { n: stop.nights })}{rooms(stay, trip.travelers.length) > 1 && `, ${t('{n} rooms', { n: rooms(stay, trip.travelers.length) })}`}</dt><dd className="mono">{usdc(s.stayCents)}</dd></div><div><dt>{t('Getting around')}</dt><dd className="mono">{usdc(s.mobilityCents)}</dd></div><div className="sum"><dt>{t('Together')}</dt><dd className="mono">{usdc(s.adjustedCents)}</dd></div></dl>
         <p className="facts">{planned ? t('About {x} of travel a day, {p}% of trips on foot.', { x: span(s.minutesPerDay), p: Math.round(s.walkShare * 100) }) : ''} {s.foodNearby > 0 && t('{n} of the listed restaurants within a short walk.', { n: s.foodNearby })} {t('{k} km to the airport.', { k: s.airportKm })} <Tag type="estimated" /></p>
         {w !== undefined && w >= 0 && <p className="facts">{t('Average real walk to your places: {x}', { x: span(w) })} <Tag type="live" /></p>}
-        <div className="row"><Button kind={mine ? 'quiet' : 'primary'} disabled={mine || stop.locked} onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay } : x)) })}>{mine ? t('Staying here') : t('Stay here')}</Button><Button aria-pressed={area === stay.id} onClick={() => reach(stay)}>{area === stay.id ? t('Hide walking area') : t('20 min walk area')}</Button>{safeUrl(stay.bookingUrl) && <a href={safeUrl(stay.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('See on {x}', { x: stay.source.provider })}</a>}{mine && <Button onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: null } : x)) })}>{t('Remove')}</Button>}</div>
+        <div className="row"><Button kind={mine && !old ? 'quiet' : 'primary'} disabled={(mine && !old) || stop.locked} onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: { ...stay, quoted: stayTerms(trip, sched) } } : x)) })}>{old ? t('Use today\'s price') : mine ? t('Staying here') : t('Stay here')}</Button><Button aria-pressed={area === stay.id} onClick={() => reach(stay)}>{area === stay.id ? t('Hide walking area') : t('20 min walk area')}</Button>{safeUrl(stay.bookingUrl) && <a href={safeUrl(stay.bookingUrl)} target="_blank" rel="noopener noreferrer">{t('See on {x}', { x: stay.source.provider })}</a>}{mine && <Button onClick={() => patch({ stops: trip.stops.map((x) => (x.id === stop.id ? { ...x, stay: null } : x)) })}>{t('Remove')}</Button>}</div>
       </li>
     })}</ul>
   </>

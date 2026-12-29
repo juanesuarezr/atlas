@@ -6,12 +6,12 @@ import { demoSlice, partyCents } from './providers.ts'
 import { addDays, diffDays } from './time.ts'
 import { defaultLeg, fitNights, freeSlot, itemFromChoice, pickStay, quoteFlights, uid } from './trip.ts'
 import { planStop } from './optimize.ts'
-import { SCHEMA_VERSION, type Choice, type City, type FlightOffer, type Interest, type Mode, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
+import { SCHEMA_VERSION, type Cabin, type Choice, type City, type FlightOffer, type Interest, type Mode, type Money, type Msg, type Rates, type Road, type Stop, type Trip } from './types.ts'
 import { bundledRates, cities, city, gateway } from './world.ts'
 
 export type Constraints = {
   intent: 'trip' | 'explore'; originId: string; cityIds: string[]; region?: string; start: string; days: number; travelers: number; children: number
-  budget: Money | null; strict: boolean; interests: Interest[]; road: boolean; maxFlightHours?: number; maxStops?: number; stepFree: boolean
+  budget: Money | null; strict: boolean; interests: Interest[]; road: boolean; maxFlightHours?: number; maxStops?: number; stepFree: boolean; prefer?: 'train' | 'bus' | 'ferry'; cabin?: Cabin
   /** Cities the traveller does not want, and the words of the request that nothing here could read. */
   excluded: string[]; unread: string[]; assumptions: Msg[]; questions: Msg[]; unsupported: Msg[]; picks?: Choice[]
 }
@@ -167,14 +167,24 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
     if (tag === '$' && currency !== 'USD') assumptions.push(['Your budget is read as {x}', { x: money.currency }])
   } else assumptions.push(['No budget given, so none is enforced'])
 
-  const kids = +(hit(/(\d+)\s*(?:kids|children|ninos|hijos)/)?.[1] ?? 0)
+  const young = hit(new RegExp(`(including |incluidos |incluyendo |con )?\\b${N}\\s*(?:kids?|child(?:ren)?|ninos?|ninas?|hijos?|hijas?|bab(?:y|ies)|bebes?)\\b`)), kids = young ? num(young[2]) : 0
   const party = hit(new RegExp(`\\b${N}\\s*(?:people|persons|adults|travell?ers|friends|personas|adultos|amigos|viajeros)`)) ?? hit(new RegExp(`(?:for|of|para|somos)\\s+${N}\\s*(?=[.,]|\\s*$|people|personas)`))
   let travelers = party ? num(party[1]) : /couple|my (wife|husband|partner|girlfriend|boyfriend)|pareja|esposa|esposo|novia|novio|honeymoon|romantic/.test(s) ? 2 : 1
+  // "4 people including 2 children": the children are already counted
+  if (young && party && /inclu/.test(young[1] ?? '')) travelers -= kids
   if (!party) assumptions.push(['{n} traveller', { n: travelers }])
+  if (kids) assumptions.push([kids === 1 ? 'With 1 child' : 'With {n} children', { n: kids }])
   if (travelers > 12) unsupported.push(['A trip holds up to 12 travellers'])
   travelers = Math.max(1, Math.min(12, travelers))
 
   const interests = (Object.keys(WORDS) as Interest[]).filter((k) => WORDS[k].test(s.replace(new RegExp(`${NOT}${FILL}(?:${WORDS[k].source})`, 'g'), ' ')))
+  const first = hit(/\b(?:first class|primera clase)\b/), business = first ? null : hit(/\b(?:business(?: class)?|clase ejecutiva|clase business)\b/), premium = hit(/\b(?:premium economy|economy premium|economica premium)\b/)
+  const cabin: Cabin | undefined = first ? 'first' : business ? 'business' : premium ? 'premium' : undefined
+  if (cabin) assumptions.push(['Cabin: {x}', { x: cabin }])
+  const way = s.match(/\b(trains?|rail(?:way)?s?|interrail|eurail|tren(?:es)?|bus(?:es)?|ferry|ferries)\b/), unwanted = way && new RegExp(`${NOT}(?:\\s+(?:by|the|any|en|ir|los?))*\\s*$`).test(s.slice(0, way.index))
+  const prefer = !way || unwanted ? undefined : /^bus/.test(way[1]) ? ('bus' as const) : /^ferr/.test(way[1]) ? ('ferry' as const) : ('train' as const)
+  if (way && unwanted) unread.push(way[1])
+  if (prefer) assumptions.push([prefer === 'train' ? 'By train between cities wherever ATLAS knows a line' : prefer === 'bus' ? 'By bus between cities wherever there is a road' : 'By ferry between cities wherever ATLAS knows a line'])
   const road = /road ?trip|by car|drive through|driving|en carro|en coche|por carretera/.test(s)
   const cc = Object.entries(COUNTRY).filter(([, [w]]) => w.some((x) => new RegExp(`\\b${x}\\b`).test(s))).map(([k]) => k)
   let region = Object.keys(REGIONS).find((k) => REGIONS[k].words.some((w) => new RegExp(`\\b${w}\\b`).test(s)))
@@ -205,7 +215,7 @@ export function parseRequest(text: string, now = new Date(), home = 'bogota', cu
   return {
     intent: explore ? 'explore' : 'trip', originId, excluded: [...excluded], unread, cityIds: cityIds.slice(0, 9), region, start, days, travelers, children: Math.min(kids, 11), budget: money, strict: /\b(under|max|maximum|at most|no more than|less than|strict|menos de|maximo|hasta)\b/.test(s), interests, road,
     maxFlightHours: hours ? +hours[1] : undefined,
-    maxStops: /nonstop|non-stop|direct flight|vuelo directo/.test(s) ? 0 : undefined, stepFree: /wheelchair|step-?free|accessible|silla de ruedas|accesible/.test(s), assumptions, questions, unsupported,
+    maxStops: /nonstop|non-stop|direct flight|vuelo directo/.test(s) ? 0 : undefined, stepFree: /wheelchair|step-?free|accessible|silla de ruedas|accesible/.test(s), prefer, cabin, assumptions, questions, unsupported,
   }
 }
 
@@ -227,7 +237,7 @@ export function createTrip(c: Constraints, rates: Rates): Trip {
   const countries = [...new Set(c.cityIds.map((x) => countryName(city(x).cc)))]
   let t: Trip = {
     schema: SCHEMA_VERSION, id, groupId: id, name: `${countries.slice(0, 2).join(' and ') || 'New trip'}, ${c.days} days`, updatedAt: new Date().toISOString(), originId: c.originId, start: c.start, days: c.days, returnHome: true, travelers,
-    budget: c.budget ?? usd(0), budgetStrict: c.strict && !!c.budget, contingencyPct: 5, interests: c.interests, stepFree: c.stepFree, cabin: 'economy', foodLevel: 100, stops: [], legs: [], flight: null, flightLocked: false, items: [], expenses: [], paid: [], rejected: [], road: c.road ? DEFAULT_ROAD : null,
+    budget: c.budget ?? usd(0), budgetStrict: c.strict && !!c.budget, contingencyPct: 5, interests: c.interests, stepFree: c.stepFree, cabin: c.cabin ?? 'economy', foodLevel: 100, stops: [], legs: [], flight: null, flightLocked: false, items: [], expenses: [], paid: [], rejected: [], road: c.road ? DEFAULT_ROAD : null, prefer: c.prefer,
   }
   if (!c.cityIds.length) return t
   const base = t
@@ -235,7 +245,7 @@ export function createTrip(c: Constraints, rates: Rates): Trip {
   const compose = (tier: 1 | 2 | 3, flight: FlightOffer | null): Trip => {
     const stops: Stop[] = c.cityIds.map((cityId, i) => ({ id: uid('stop'), cityId, nights: nights[i], locked: false, stay: pickStay(t, cityId, tier) }))
     let date = c.start
-    const legs = stops.slice(1).map((s, i) => { date = addDays(date, stops[i].nights); return defaultLeg(stops[i].cityId, s.cityId, date, c.road ? 'drive' : undefined) })
+    const legs = stops.slice(1).map((s, i) => { date = addDays(date, stops[i].nights); return defaultLeg(stops[i].cityId, s.cityId, date, c.road ? 'drive' : c.prefer) })
     return { ...base, stops, legs, flight }
   }
   const offers = quoteFlights(compose(2, null))

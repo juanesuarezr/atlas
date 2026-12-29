@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type R
 import type { Budget } from '../domain/budget.ts'
 import { convert, digits, format, major, rounded } from '../domain/money.ts'
 import { invented } from '../domain/providers.ts'
-import type { DataType, Money, Msg, Source, Trip } from '../domain/types.ts'
+import type { Money, Msg, Source, Standing, Trip } from '../domain/types.ts'
 import { date, getLang, moneyLocale, msg, num, t } from './i18n.ts'
 import { useAtlas, useTrip } from './store.ts'
 
@@ -15,8 +15,8 @@ export function Mark({ size = 26 }: { size?: number }) {
 export function Button({ kind = 'quiet', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'quiet' | 'plain' | 'icon' }) { return <button type="button" className={cls('btn', kind, className)} {...p} /> }
 export const Icon = ({ label, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) => <Button kind="icon" aria-label={label} title={label} {...p}>{children}</Button>
 
-const TAG: Record<DataType, [string, string]> = { live: ['Live', 'Answered by a provider just now'], cached: ['Snapshot', 'Real data stored earlier'], estimated: ['Estimate', 'Calculated by ATLAS, not a quote'], demo: ['Demo', 'Test offer from a provider, not bookable'], user: ['Yours', 'Entered by you'] }
-export const Tag = ({ type }: { type: DataType }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
+const TAG: Record<Standing, [string, string]> = { live: ['Live', 'Answered by a provider in the last day'], cached: ['Historical', 'Real data stored earlier'], expired: ['Expired', 'A real price for other dates, travellers or days ago. Check it again'], unknown: ['Unknown', 'No source knows this cost, so it is not in the total'], estimated: ['Estimate', 'Calculated by ATLAS, not a quote'], demo: ['Demo', 'Test offer from a provider, not bookable'], user: ['Yours', 'Entered by you'] }
+export const Tag = ({ type }: { type: Standing }) => <span className={cls('tag', type)} title={t(TAG[type][1])}>{t(TAG[type][0])}</span>
 export function SourceNote({ source }: { source: Source }) {
   return <p className="source"><Tag type={source.dataType} /> {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.provider}</a> : source.provider}, {new Date(source.retrievedAt).toLocaleString(getLang() === 'es' ? 'es-CO' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}{source.attribution ? `. ${t(source.attribution)}` : ''}</p>
 }

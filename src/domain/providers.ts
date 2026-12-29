@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
 import { diffDays, local, weekday, zonedToUtc } from './time.ts'
-import { Cabin, type City, type FlightOffer, type FlightSlice, type Segment, type Source, type StayOffer } from './types.ts'
+import { Cabin, type City, type FlightOffer, type FlightSlice, type Segment, type Source, type Standing, type StayOffer, type Terms } from './types.ts'
 import { airportTz, airports, arriveZone, departZone } from './world.ts'
 
 export const FlightSearch = z.object({
@@ -143,7 +143,14 @@ export function dedupe(offers: FlightOffer[]): FlightOffer[] {
   }
   return [...best.values()]
 }
-export const expired = (o: { source: Source }, now = Date.now()) => !!o.source.expiresAt && Date.parse(o.source.expiresAt) < now
+const DAY = 864e5
+/** Past the provider's own limit, or a day old when it gives none. What the traveller typed does not expire by itself. */
+export const expired = (o: { source: Source }, now = Date.now()) => (o.source.expiresAt ? Date.parse(o.source.expiresAt) < now : o.source.dataType === 'live' && Date.parse(o.source.retrievedAt) < now - DAY)
+/** True when the price was asked for other dates, nights or travellers. */
+export const outdated = (o: { quoted?: Terms }, now: Terms) => !!o.quoted && (o.quoted.from !== now.from || o.quoted.nights !== now.nights || o.quoted.party !== now.party)
+export const standing = (o: { id: string; source: Source; quoted?: Terms }, terms: Terms): Standing => (!invented(o) && (expired(o) || outdated(o, terms)) ? 'expired' : o.source.dataType)
+/** The hours of a price typed without them are still the estimate's. */
+export const guessedTimes = (o: FlightOffer | null) => !!o?.slices.some((s) => s.segments.some((g) => g.carrier === CARRIER))
 export const totalMinutes = (o: FlightOffer) => o.slices.reduce((s, x) => s + x.minutes, 0)
 export const connections = (o: FlightOffer) => o.slices.reduce((s, x) => s + x.segments.length - 1, 0)
 

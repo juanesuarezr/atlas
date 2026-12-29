@@ -1,15 +1,15 @@
 import { budget } from './budget.ts'
 import { distanceKm } from './geo.ts'
 import { digits } from './money.ts'
-import { assemble, demoSlice, partyCents, totalMinutes, connections, type SliceOption, invented } from './providers.ts'
+import { assemble, demoSlice, flightDates, partyCents, totalMinutes, connections, type SliceOption, invented } from './providers.ts'
 import { addDays, weekday } from './time.ts'
-import { airportOf, approxHop, conflicts, dayItems, fitNights, flightSearchFor, freeSlot, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
+import { airportOf, approxHop, conflicts, dayItems, fitNights, flightHeld, flightSearchFor, freeSlot, held, hops, itemFrom, legOptions, pickStay, quoteFlights, removeStop, stopSchedule, uid, visitWindows } from './trip.ts'
 import type { City, Interest, Item, Leg, Msg, Place, Rates, Restaurant, StayOffer, Trip } from './types.ts'
 import { airports, city, gateway, places, restaurants } from './world.ts'
 
 export type Weights = { cost: number; time: number; comfort: number }
-export type Strategy = 'cheapest' | 'fastest' | 'comfort' | 'balanced' | 'custom'
-export type Metrics = { total: number; minutes: number; connections: number; stayChanges: number; stops: number; freeHours: number; overnight: number; km: number; strain: number; conflicts: number }
+export type Strategy = 'cheapest' | 'fastest' | 'comfort' | 'immersive' | 'balanced' | 'custom'
+export type Metrics = { total: number; minutes: number; connections: number; stayChanges: number; stops: number; freeHours: number; overnight: number; km: number; strain: number; conflicts: number; /** Cost of the part somebody quoted, and how many costs nobody knows. */ real: number; unknowns: number }
 export type Alternative = { strategy: Strategy; trip: Trip; metrics: Metrics; why: Msg[] }
 export type Relaxation = { msg: Msg; command: string; args: Record<string, unknown> }
 export type OptimizeReport = {
@@ -30,18 +30,24 @@ type Label = Vec & { order: number[]; legs: Leg[]; out?: SliceOption; back?: Sli
 const sliceStrain = (o: SliceOption) => o.stops * 2 + (o.overnight ? 3 : 0)
 const legStrain = (l: Leg) => ({ train: 1, ferry: 1.5, bus: 1.5, drive: 1.5, flight: 2.5 })[l.mode] + l.transfers + l.minutes / 240
 
+/** The ways the traveller accepts: by car on a road trip, the preferred one where it exists, otherwise all. */
+export function waysFor(trip: Trip, a: string, b: string): Leg[] {
+  const all = legOptions(a, b, trip.start), wanted = all.filter((l) => l.mode === (trip.road ? 'drive' : trip.prefer))
+  return trip.road || wanted.length ? wanted : all
+}
+
 /**
  * Multi-objective Held-Karp: labels (cost, minutes, strain) per (visited set, last stop) with dominance pruning.
  * Exact for the additive model below. It is not a claim about every flight or hotel in the real world.
  */
 export function routeFrontier(trip: Trip): { labels: Label[]; explored: number } {
   const n = trip.stops.length, party = trip.travelers.length
-  const q = trip.flightLocked ? null : flightSearchFor(trip)
+  const fixedFlight = flightHeld(trip), q = fixedFlight ? null : flightSearchFor(trip)
   const home = airportOf(trip, trip.originId), end = addDays(trip.start, trip.days - 1)
-  const fixedEnds = !!trip.road || (trip.flightLocked && !!trip.flight) || (!q && !!trip.stops.length)
+  const fixedEnds = !!trip.road || !q
   const slice = (o: SliceOption) => ({ cost: partyCents(o.cents, q!.adults, q!.children, trip.cabin, trip.returnHome ? 2 : 1), minutes: o.slice.minutes, strain: sliceStrain(o) })
-  const opts = trip.stops.map((a, i) => trip.stops.map((b, j) => (i === j ? [] : legOptions(a.cityId, b.cityId, trip.start).filter((l) => !trip.road || l.mode === 'drive'))))
-  const lockedAfter = new Map(trip.legs.flatMap((l, i) => (l.locked ? [[i, l] as const] : [])))
+  const opts = trip.stops.map((a, i) => trip.stops.map((b, j) => (i === j ? [] : waysFor(trip, a.cityId, b.cityId))))
+  const lockedAfter = new Map(trip.legs.flatMap((l, i) => (l.locked || trip.paid.includes(`leg-${trip.stops[i].id}`) ? [[i, l] as const] : [])))
   const lockedInto = new Set([...lockedAfter.keys()].map((i) => i + 1))
   const allowed = (stop: number, pos: number) => (!trip.stops[stop].locked || stop === pos) && (!fixedEnds || ((pos !== 0 || stop === 0) && (pos !== n - 1 || stop === n - 1)))
   let explored = 0
@@ -84,20 +90,22 @@ export function routeFrontier(trip: Trip): { labels: Label[]; explored: number }
 function stayFrontier(trip: Trip): (Vec & { stays: (StayOffer | null)[] })[] {
   let acc: (Vec & { stays: (StayOffer | null)[] })[] = [{ cost: 0, minutes: 0, strain: 0, stays: [] }]
   for (const s of trip.stops) {
-    const choices = s.locked || (s.stay && !invented(s.stay)) ? [s.stay] : ([1, 2, 3] as const).map((tier) => pickStay(trip, s.cityId, tier))
+    const choices = s.locked || (s.stay && !invented(s.stay)) || trip.paid.includes(`stay-${s.id}`) ? [s.stay] : ([1, 2, 3] as const).map((tier) => pickStay(trip, s.cityId, tier))
     acc = pareto(acc.flatMap((a) => choices.map((c) => ({ cost: a.cost + (c ? Math.ceil(trip.travelers.length / c.capacity) * s.nights * (c.nightly.amount + (c.mandatoryFees?.amount ?? 0)) : 0), minutes: 0, strain: a.strain + (c ? (5 - c.comfort) * s.nights * 0.5 : 0), stays: [...a.stays, c] }))))
   }
   return acc
 }
 
+/** Hours between 09:00 and 21:00 spent in the destinations and not on the way. */
+export const usableHours = (trip: Trip) => Math.round(stopSchedule(trip).reduce((s, x) => s + Math.max(0, x.nights - 1) * 720 + Math.max(0, 1260 - Math.max(540, x.from)) + Math.max(0, Math.min(1260, x.until) - 540), 0) / 60)
+
 export function metrics(trip: Trip, rates: Rates): Metrics {
   const f = trip.flight, legMin = trip.legs.reduce((s, l) => s + l.minutes, 0)
   const minutes = (f ? totalMinutes(f) : 0) + legMin
-  const sched = stopSchedule(trip)
-  const usable = sched.reduce((s, x) => s + Math.max(0, x.nights - 1) * 720 + Math.max(0, 1260 - Math.max(540, x.from)) + Math.max(0, Math.min(1260, x.until) - 540), 0)
+  const b = budget(trip, rates)
   return {
-    total: budget(trip, rates).total.amount, minutes, connections: (f ? connections(f) : 0) + trip.legs.reduce((s, l) => s + l.transfers, 0), stayChanges: Math.max(0, trip.stops.length - 1), stops: trip.stops.length,
-    freeHours: Math.round(usable / 60), overnight: f ? f.slices.filter((s) => s.segments[0].depart.slice(0, 10) !== s.segments.at(-1)!.arrive.slice(0, 10)).length : 0, km: Math.round(trip.legs.reduce((s, l) => s + l.km, 0)),
+    total: b.total.amount, real: b.real.amount, unknowns: b.unknowns.length, minutes, connections: (f ? connections(f) : 0) + trip.legs.reduce((s, l) => s + l.transfers, 0), stayChanges: Math.max(0, trip.stops.length - 1), stops: trip.stops.length,
+    freeHours: usableHours(trip), overnight: f ? flightDates(f).filter((x) => x.depart.date !== x.arrive.date).length : 0, km: Math.round(trip.legs.reduce((s, l) => s + l.km, 0)),
     strain: Math.round((f ? connections(f) * 2 + (f.selfTransfer ? 3 : 0) : 0) + trip.legs.reduce((s, l) => s + legStrain(l), 0) + trip.stops.reduce((s, x) => s + (x.stay ? (5 - x.stay.comfort) * x.nights * 0.5 : 0), 0)), conflicts: conflicts(trip).filter((c) => c.severity === 'error').length,
   }
 }
@@ -108,7 +116,7 @@ export function settle(trip: Trip): Trip {
   const broken = () => conflicts(t).filter((c) => c.severity === 'error' && c.itemId)
   for (const key of new Set(broken().map((c) => `${c.stopId}|${c.day}`))) { const [id, day] = key.split('|'); t = optimizeDay(t, id, +day)?.trip ?? t }
   for (const id of new Set(broken().map((c) => c.itemId!))) {
-    const item = t.items.find((i) => i.id === id)!, slot = item.locked ? null : freeSlot(t, item.stopId, item, item.category === 'restaurant' ? { start: item.start < 960 ? 690 : 1080 } : undefined)
+    const item = t.items.find((i) => i.id === id)!, slot = held(item) ? null : freeSlot(t, item.stopId, item, item.category === 'restaurant' ? { start: item.start < 960 ? 690 : 1080 } : undefined)
     if (slot) t = { ...t, items: t.items.map((i) => (i.id === id ? { ...i, ...slot } : i)) }
   }
   return t
@@ -132,7 +140,7 @@ export function optimizeTrip(trip: Trip, rates: Rates, custom?: Weights): Optimi
   const build = (o: Option, strategy: Strategy): Trip => {
     const stops = o.order.map((i) => ({ ...trip.stops[i], stay: o.stays[i] }))
     let flight = trip.flight
-    if (!trip.flightLocked && o.out && q) {
+    if (o.out && q) {
       const slices = [{ ...q.slices[0], to: airportOf(trip, stops[0].cityId) }]
       if (o.back) slices.push({ ...q.slices[1], from: airportOf(trip, stops.at(-1)!.cityId) })
       flight = assemble(o.back ? [o.out, o.back] : [o.out], { ...q, slices })
@@ -156,8 +164,11 @@ export function optimizeTrip(trip: Trip, rates: Rates, custom?: Weights): Optimi
   const nc = range('cost'), nt = range('minutes'), ns = range('strain')
   const affordable = trip.budget.amount ? pool.filter((o) => price(o) <= trip.budget.amount) : pool
   const pick = (w: Weights, from = pool) => from.reduce((a, b) => { const f = (o: Option) => w.cost * nc(o.cost) + w.time * nt(o.minutes) + w.comfort * ns(o.strain); return f(b) < f(a) - 1e-12 ? b : a })
+  // Stays do not change the hours, so each route is measured once
+  const hours = new Map<string, number>(), free = (o: Option) => { const k = JSON.stringify([o.order, o.legs.map((l) => l.mode), o.out?.kind, o.back?.kind]); if (!hours.has(k)) hours.set(k, usableHours(build(o, 'immersive'))); return hours.get(k)! }
+  const immersive = (from: Option[]) => { const top = Math.max(...from.map(free)); return pick({ cost: 1, time: 1e-3, comfort: 0.2 }, from.filter((o) => free(o) === top)) }
   const chosen: [Strategy, Option][] = custom ? [['custom', pick(custom)]] : [
-    ['balanced', pick({ cost: 1, time: 1, comfort: 1 }, affordable.length ? affordable : pool)], ['cheapest', pick({ cost: 1, time: 1e-3, comfort: 1e-3 })], ['fastest', pick({ cost: 1e-3, time: 1, comfort: 1e-3 })], ['comfort', pick({ cost: 0.05, time: 0.05, comfort: 1 })],
+    ['balanced', pick({ cost: 1, time: 1, comfort: 1 }, affordable.length ? affordable : pool)], ['cheapest', pick({ cost: 1, time: 1e-3, comfort: 1e-3 })], ['fastest', pick({ cost: 1e-3, time: 1, comfort: 1e-3 })], ['comfort', pick({ cost: 0.05, time: 0.05, comfort: 1 })], ['immersive', immersive(affordable.length ? affordable : pool)],
   ]
   const seen = new Set<Option>()
   const now = metrics(trip, rates)
@@ -172,7 +183,7 @@ function relaxations(trip: Trip, rates: Rates, floor: number): Relaxation[] {
   if (trip.stops.length > 1) for (const s of trip.stops) {
     try {
       let t = removeStop(trip, s.id)
-      t = fitNights({ ...t, flight: t.flightLocked ? t.flight : (quoteFlights(t).at(-1) ?? null) })
+      t = fitNights({ ...t, flight: flightHeld(t) ? t.flight : (quoteFlights(t).at(-1) ?? null) })
       const saves = budget(trip, rates).total.amount - budget(t, rates).total.amount
       if (saves > 0) out.push({ msg: ['Skip {city}, saving about {money}', { city: city(s.cityId).name, money: `${saves}` }], command: 'removeDestination', args: { stopId: s.id } })
     } catch { /* locked stops are not offered for removal */ }
@@ -189,6 +200,9 @@ export function explain(a: Trip, ma: Metrics, b: Trip, mb: Metrics): Msg[] {
   if (money) out.push([money < 0 ? '{money} less than your current plan' : '{money} more than your current plan', { money: `${Math.abs(money)}` }])
   if (hours) out.push([hours < 0 ? '{n}h less in transit' : '{n}h more in transit', { n: Math.abs(hours) }])
   if (mb.connections !== ma.connections) out.push([mb.connections < ma.connections ? '{n} fewer connections' : '{n} more connections', { n: Math.abs(mb.connections - ma.connections) }])
+  if (mb.freeHours !== ma.freeHours) out.push([mb.freeHours > ma.freeHours ? '{n}h more at your destinations' : '{n}h less at your destinations', { n: Math.abs(mb.freeHours - ma.freeHours) }])
+  const level = (t: Trip) => t.stops.reduce((s, x) => s + (x.stay?.comfort ?? 3) * x.nights, 0) / Math.max(1, t.stops.reduce((s, x) => s + x.nights, 0)), lift = level(b) - level(a)
+  if (Math.abs(lift) >= 0.3) out.push([lift > 0 ? 'More comfortable places to stay' : 'Simpler places to stay'])
   if (b.flight?.selfTransfer && !a.flight?.selfTransfer) out.push(['Requires a self-transfer at your own risk'])
   const order = (t: Trip) => t.stops.map((s) => city(s.cityId).name).join(' → ')
   if (order(a) !== order(b)) out.push(['Visits {order}', { order: order(b) }])
@@ -205,7 +219,7 @@ export function orderDay(items: Item[], start: { lat: number; lon: number } | nu
     const open = visitWindows(item, day)
     const meal: [number, number][] = item.category !== 'restaurant' ? [[0, 1440]] : item.start < 960 ? [[690, 930]] : [[1080, 1350]]
     const base = open ?? [[0, 1440]]
-    return { item, windows: item.locked ? [[item.start, item.start + item.minutes]] : meal.flatMap(([a, b]) => base.map(([x, y]): [number, number] => [Math.max(a, x), Math.min(b, y)])).filter(([a, b]) => b - a >= item.minutes) }
+    return { item, windows: held(item) ? [[item.start, item.start + item.minutes]] : meal.flatMap(([a, b]) => base.map(([x, y]): [number, number] => [Math.max(a, x), Math.min(b, y)])).filter(([a, b]) => b - a >= item.minutes) }
   })
   let best: { travel: number; end: number; plan: Item[] } | null = null
   const visit = (left: Slot[], at: { lat: number; lon: number } | null, t: number, travel: number, plan: Item[]) => {
@@ -218,7 +232,7 @@ export function orderDay(items: Item[], start: { lat: number; lon: number } | nu
       const window = s.windows.find(([a, b]) => Math.max(a, Math.ceil((t + move) / 5) * 5) + item.minutes <= b)
       if (!window) continue
       const begin = Math.max(window[0], Math.ceil((t + move) / 5) * 5)
-      if (begin + item.minutes > hi || (item.locked && begin !== item.start)) continue
+      if (begin + item.minutes > hi || (held(item) && begin !== item.start)) continue
       visit(left.filter((x) => x !== s), here ?? at, begin + item.minutes, travel + move, [...plan, { ...item, start: begin }])
     }
   }
@@ -244,7 +258,7 @@ const LIKES: Record<string, Interest[]> = {
 export const appeal = (p: Place, interests: Interest[]) => Math.log(p.rank) + (LIKES[p.category]?.filter((x) => interests.includes(x)).length ?? 0) * 0.7 + (p.hours ? 0.15 : 0)
 
 /** Heuristic: fills each free day with nearby, open, high-interest places, ordering every day exactly. Existing activities stay where they are. */
-export function planStop(trip: Trip, stopId: string, perDay = 3): Trip {
+export function planStop(trip: Trip, stopId: string, perDay = 3, only?: number): Trip {
   const s = stopSchedule(trip).find((x) => x.stop.id === stopId)
   if (!s) return trip
   const used = new Set([...trip.items.map((i) => i.placeId), ...trip.rejected])
@@ -253,7 +267,7 @@ export function planStop(trip: Trip, stopId: string, perDay = 3): Trip {
   let items = trip.items
   for (let day = 0; day <= s.nights; day++) {
     const lo = Math.max(570, day === 0 ? s.from : 0), hi = day === s.nights ? s.until : 1320, wd = weekday(addDays(s.arrive, day))
-    if (hi - lo < 120) continue
+    if (hi - lo < 120 || (only !== undefined && day !== only)) continue
     const kept = items.filter((i) => i.stopId === stopId && i.day === day)
     let plan = kept
     const wanted = Math.min(perDay, Math.max(1, Math.floor((hi - lo) / 210)))

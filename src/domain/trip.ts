@@ -1,10 +1,10 @@
 import { visitAllowance } from './budget.ts'
 import { distanceKm } from './geo.ts'
 import { usd } from './money.ts'
-import { demoFlights, demoSlice, demoSource, demoStays, expired, flightDates, invented } from './providers.ts'
-import { addDays, clock, diffDays, isOpen, openOn, span, weekday, zonedToUtc } from './time.ts'
-import type { City, FlightOffer, Item, Leg, Mode, Msg, Choice, Place, Restaurant, Source, StayOffer, Stop, Trip } from './types.ts'
-import { airports, city, gateway, groundLeg, placeById, restaurantById } from './world.ts'
+import { demoFlights, demoSlice, demoSource, demoStays, expired, flightDates, guessedTimes, invented, outdated } from './providers.ts'
+import { addDays, clock, diffDays, isOpen, offsetMinutes, openOn, span, weekday, zonedToUtc } from './time.ts'
+import type { City, FlightOffer, Item, Leg, Mode, Money, Msg, Choice, Place, Restaurant, Source, StayOffer, Stop, Terms, Trip } from './types.ts'
+import { airports, airportTz, city, gateway, groundLeg, placeById, restaurantById } from './world.ts'
 
 export class LockedError extends Error {}
 export class PlanError extends Error {}
@@ -22,6 +22,10 @@ export function approxHop(from: Point, to: Point, c: City): Omit<Hop, 'day' | 'f
     ? { from, to, km, minutes: Math.ceil((km / 4.7) * 60), cents: 0, mode: 'walk' }
     : { from, to, km, minutes: Math.ceil(9 + (km / 17) * 60), cents: Math.round((c.transit * 100) / 3), mode: 'transit' }
 }
+/** Nothing automatic may move or drop it: the traveller locked it or has a booking. */
+export const held = (i: Pick<Item, 'locked' | 'status'>) => i.locked || i.status === 'confirmed'
+/** A flight someone chose or paid. Estimates may be swapped freely, this may not. */
+export const flightHeld = (t: Trip) => !!t.flight && (t.flightLocked || !invented(t.flight) || t.paid.includes('flight'))
 const located = (i: Item): i is Item & Point => i.lat !== undefined && i.lon !== undefined
 export const dayItems = (trip: Trip, stopId: string, day: number) => trip.items.filter((i) => i.stopId === stopId && i.day === day).sort((a, b) => a.start - b.start)
 
@@ -102,12 +106,18 @@ export function stopSchedule(trip: Trip): StopDates[] {
     const until = leg ? leg.departMin - 30 : back ? (back.depart.date === depart ? back.depart.minutes - 210 : 720) : 1440
     out.push({ stop, city: city(stop.cityId), nights: stop.nights, arrive: date, depart, from, until })
     if (leg) {
-      const end = leg.departMin + leg.minutes + 30
-      date = addDays(depart, Math.floor(end / 1440)); from = end % 1440
+      const next = city(trip.stops[i + 1].cityId).tz, tz = city(stop.cityId).tz, at = Date.parse(depart) + leg.departMin * 6e4
+      // Clocks change on the way: 10 hours from Dubai to Singapore land 14 hours later on the wall
+      const end = leg.departMin + leg.minutes + 30 + (next === tz ? 0 : offsetMinutes(at, next) - offsetMinutes(at, tz))
+      date = addDays(depart, Math.floor(end / 1440)); from = ((end % 1440) + 1440) % 1440
     }
   })
   return out
 }
+export const flightTerms = (t: Trip): Terms => ({ from: t.start, nights: t.returnHome ? t.days : 0, party: t.travelers.length })
+/** The chosen flight was priced for another version of this trip. */
+export const flightOutdated = (t: Trip) => !!t.flight && !invented(t.flight) && (outdated(t.flight, flightTerms(t)) || t.flight.cabin !== t.cabin)
+export const stayTerms = (t: Trip, s: Pick<StopDates, 'arrive' | 'nights'>): Terms => ({ from: s.arrive, nights: s.nights, party: t.travelers.length })
 export function endDate(trip: Trip): string {
   const last = stopSchedule(trip).at(-1)?.depart ?? addDays(trip.start, trip.days - 1), back = returnSlice(trip)
   return back && back.arrive.date > last ? back.arrive.date : last
@@ -124,7 +134,7 @@ export function days(trip: Trip): Day[] {
   for (const s of sched) for (const d of list) if (d.date >= s.arrive && d.date <= s.depart) { d.stopId = s.stop.id; d.stopDay = diffDays(s.arrive, d.date) }
   if (trip.flight) flightDates(trip.flight).forEach((f, i) => {
     const same = f.depart.date === f.arrive.date
-    on(f.depart.date)?.entries.push({ id: `flight-${i}`, kind: 'flight', start: f.depart.minutes, end: same ? f.arrive.minutes : 1440, label: [invented(trip.flight) ? 'Flight {a} to {b}, estimated time' : 'Flight {a} to {b}', { a: f.from, b: f.to }] })
+    on(f.depart.date)?.entries.push({ id: `flight-${i}`, kind: 'flight', start: f.depart.minutes, end: same ? f.arrive.minutes : 1440, label: [guessedTimes(trip.flight) ? 'Flight {a} to {b}, estimated time' : 'Flight {a} to {b}', { a: f.from, b: f.to }] })
     if (!same) on(f.arrive.date)?.entries.push({ id: `land-${i}`, kind: 'flight', start: f.arrive.minutes, end: f.arrive.minutes, label: ['Land at {b}', { b: f.to }] })
   })
   sched.forEach((s, i) => {
@@ -157,20 +167,20 @@ const up5 = (m: number) => Math.ceil(m / 5) * 5
 export function conflicts(trip: Trip): Conflict[] {
   const out: Conflict[] = []
   const sched = stopSchedule(trip)
-  const move = (i: Item, day: number, start: number): Fix | undefined => (i.locked || start < 0 || start + i.minutes > 1440 ? undefined : { label: ['Move to {time}', { time: clock(start) }], command: 'moveActivity', args: { itemId: i.id, day, start } })
+  const move = (i: Item, day: number, start: number): Fix | undefined => (held(i) || start < 0 || start + i.minutes > 1440 ? undefined : { label: ['Move to {time}', { time: clock(start) }], command: 'moveActivity', args: { itemId: i.id, day, start } })
   for (const s of sched) {
     const { stop } = s
     for (let day = 0; day <= Math.max(stop.nights, ...trip.items.filter((i) => i.stopId === stop.id).map((i) => i.day)); day++) {
       const list = dayItems(trip, stop.id, day), date = addDays(s.arrive, day)
       list.forEach((i, k) => {
         const at = { stopId: stop.id, day, itemId: i.id }
-        if (day > stop.nights) { out.push({ ...at, id: `late-${i.id}`, severity: 'error', msg: ['{item} falls after you leave {city}', { item: i.title, city: s.city.name }], fix: i.locked ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } }); return }
+        if (day > stop.nights) { out.push({ ...at, id: `late-${i.id}`, severity: 'error', msg: ['{item} falls after you leave {city}', { item: i.title, city: s.city.name }], fix: held(i) ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } }); return }
         if (day === 0 && i.start < s.from) out.push({ ...at, id: `early-${i.id}`, severity: 'error', msg: ['{item} starts before you can be in {city} ({time})', { item: i.title, city: s.city.name, time: clock(s.from) }], fix: move(i, day, up5(s.from)) })
-        if (day === stop.nights && i.start + i.minutes > s.until) out.push({ ...at, id: `leave-${i.id}`, severity: 'error', msg: ['{item} runs past your departure from {city} ({time})', { item: i.title, city: s.city.name, time: clock(Math.max(0, s.until)) }], fix: i.locked ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } })
+        if (day === stop.nights && i.start + i.minutes > s.until) out.push({ ...at, id: `leave-${i.id}`, severity: 'error', msg: ['{item} runs past your departure from {city} ({time})', { item: i.title, city: s.city.name, time: clock(Math.max(0, s.until)) }], fix: held(i) ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } })
         const slots = openOn(hoursOf(i), weekday(date))
         if (isOpen(slots, i.start, i.minutes) === false) {
           const next = slots!.find(([a, b]) => b - a >= i.minutes && a >= i.start) ?? slots!.find(([a, b]) => b - a >= i.minutes)
-          out.push({ ...at, id: `shut-${i.id}`, severity: 'error', msg: slots!.length ? ['{item} is open {hours} that day', { item: i.title, hours: slots!.map(([a, b]) => `${clock(a)} to ${clock(b)}`).join(', ') }] : ['{item} is closed that day', { item: i.title }], fix: next ? move(i, day, next[0] >= i.start ? next[0] : Math.max(next[0], next[1] - i.minutes)) : i.locked ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } })
+          out.push({ ...at, id: `shut-${i.id}`, severity: 'error', msg: slots!.length ? ['{item} is open {hours} that day', { item: i.title, hours: slots!.map(([a, b]) => `${clock(a)} to ${clock(b)}`).join(', ') }] : ['{item} is closed that day', { item: i.title }], fix: next ? move(i, day, next[0] >= i.start ? next[0] : Math.max(next[0], next[1] - i.minutes)) : held(i) ? undefined : { label: ['Find a free slot'], command: 'rescheduleActivity', args: { itemId: i.id } } })
         }
         const prev = list[k - 1]
         if (prev) {
@@ -182,6 +192,7 @@ export function conflicts(trip: Trip): Conflict[] {
         if (trip.stepFree && i.placeId && placeById.get(i.placeId)?.wheelchair === 'no') out.push({ ...at, id: `step-${i.id}`, severity: 'warn', msg: ['OpenStreetMap marks {item} as not wheelchair accessible', { item: i.title }] })
       })
     }
+    if (stop.stay && !invented(stop.stay) && (outdated(stop.stay, stayTerms(trip, s)) || expired(stop.stay))) out.push({ id: `price-${stop.id}`, severity: 'warn', stopId: stop.id, msg: [outdated(stop.stay, stayTerms(trip, s)) ? 'The price of {name} was for other dates, nights or travellers' : 'The price of {name} is old and may have changed', { name: stop.stay.name }], fix: { label: ['Check the price'], command: 'openView', args: { mode: 'plan', panel: 'stay', stopId: stop.id } } })
     if (!stop.stay) out.push({ id: `nostay-${stop.id}`, severity: 'warn', stopId: stop.id, msg: ['No accommodation chosen in {city}', { city: s.city.name }] })
     else if (trip.stepFree && !stop.stay.stepFree) out.push({ id: `stepstay-${stop.id}`, severity: 'warn', stopId: stop.id, msg: invented(stop.stay) ? ['Look for a step-free place to stay in {city}', { city: s.city.name }] : ['{name} is not listed as step-free', { name: stop.stay.name }] })
   }
@@ -195,7 +206,9 @@ export function conflicts(trip: Trip): Conflict[] {
     const f = flightDates(trip.flight)[0], a = airports[f.to]
     if (f.depart.date !== trip.start) out.push({ id: 'start-date', severity: 'error', msg: ['Your outbound flight is on {a} but the trip starts on {b}', { a: f.depart.date, b: trip.start }], fix: trip.flightLocked ? undefined : { label: ['Price flights again'], command: 'requoteFlights', args: {} } })
     if (a && distanceKm(a, sched[0].city) > 200) out.push({ id: 'arrive-place', severity: 'error', msg: ['Your flight lands at {a}, far from {city}', { a: f.to, city: sched[0].city.name }], fix: trip.flightLocked ? undefined : { label: ['Price flights again'], command: 'requoteFlights', args: {} } })
-    if (expired(trip.flight)) out.push({ id: 'expired', severity: 'warn', msg: ['This flight offer has expired. Search again for a current price.'] })
+    const again = { label: ['Check the price'] as Msg, command: 'openView', args: { mode: 'plan', panel: 'flights' } }
+    if (flightOutdated(trip)) out.push({ id: 'price-flight', severity: 'warn', msg: ['The price of your flight was for other dates, travellers or cabin'], fix: again })
+    else if (expired(trip.flight)) out.push({ id: 'expired', severity: 'warn', msg: ['This flight offer has expired. Search again for a current price.'], fix: again })
     trip.flight.slices.forEach((sl, i) => sl.segments.slice(1).forEach((g, k) => {
       const wait = (Date.parse(g.depart) - Date.parse(sl.segments[k].arrive)) / 6e4, min = trip.flight!.selfTransfer ? 180 : 75
       if (wait < min) out.push({ id: `conn-${i}-${k}`, severity: 'warn', msg: ['Only {wait} to connect in {a}', { wait: span(wait), a: g.from }] })
@@ -219,7 +232,7 @@ const need = <T>(x: T | undefined, what: string): T => { if (x === undefined) th
 export function withStops(t: Trip, stops: Stop[]): Trip {
   const known = new Map(t.legs.map((l, i) => [`${t.stops[i].id}>${t.stops[i + 1].id}`, l]))
   let date = t.start
-  const legs = stops.slice(1).map((s, i) => { date = addDays(date, stops[i].nights); return known.get(`${stops[i].id}>${s.id}`) ?? defaultLeg(stops[i].cityId, s.cityId, date, t.road ? 'drive' : undefined) })
+  const legs = stops.slice(1).map((s, i) => { date = addDays(date, stops[i].nights); return known.get(`${stops[i].id}>${s.id}`) ?? defaultLeg(stops[i].cityId, s.cityId, date, t.road ? 'drive' : t.prefer) })
   const ids = new Set(stops.map((s) => s.id))
   return stamp({ ...t, stops, legs, items: t.items.filter((i) => ids.has(i.stopId)) })
 }
@@ -229,8 +242,8 @@ export function addStop(t: Trip, cityId: string, nights?: number, index = t.stop
 }
 export function removeStop(t: Trip, stopId: string): Trip {
   const s = need(t.stops.find((x) => x.id === stopId), 'Stop')
-  const held = t.items.find((i) => i.stopId === stopId && i.locked)
-  if (s.locked || held) throw new LockedError(held ? `${held.title} is locked` : `${city(s.cityId).name} is locked`)
+  const fixed = t.items.find((i) => i.stopId === stopId && held(i))
+  if (s.locked || fixed) throw new LockedError(fixed ? `${fixed.title} is ${fixed.locked ? 'locked' : 'a confirmed booking'}` : `${city(s.cityId).name} is locked`)
   return withStops(t, t.stops.filter((x) => x.id !== stopId))
 }
 export function moveStop(t: Trip, stopId: string, to: number): Trip {
@@ -281,8 +294,8 @@ const OUTDOOR = new Set(['beach', 'garden', 'park', 'viewpoint', 'bridge', 'squa
 export const isOutdoor = (i: { category: string }) => OUTDOOR.has(i.category)
 /** Exchanges the plans of two days in the same stop, times included. */
 export function swapDays(t: Trip, stopId: string, a: number, b: number): Trip {
-  const held = t.items.find((i) => i.stopId === stopId && (i.day === a || i.day === b) && i.locked)
-  if (held) throw new LockedError(`${held.title} is locked`)
+  const fixed = t.items.find((i) => i.stopId === stopId && (i.day === a || i.day === b) && held(i))
+  if (fixed) throw new LockedError(`${fixed.title} is ${fixed.locked ? 'locked' : 'a confirmed booking'}`)
   return stamp({ ...t, items: t.items.map((i) => (i.stopId !== stopId ? i : i.day === a ? { ...i, day: b } : i.day === b ? { ...i, day: a } : i)) })
 }
 /** Where to move the outdoor plans of a rainy day: the driest day with fewer of them, when the swap causes no new conflict. */
@@ -351,4 +364,34 @@ export function fitNights(t: Trip, keep?: string): Trip {
   }
   return stamp({ ...t, stops })
 }
+export type OwnTimes = { depart: string; arrive: string; number?: string }
+/** The flight the traveller bought or found. With its hours the calendar is real; without them it keeps the estimated ones, and says so. */
+export function withOwnFlight(t: Trip, price: Money, times?: OwnTimes[]): Trip {
+  const q = need(flightSearchFor(t) ?? undefined, 'Flight route'), base = t.flight ?? quoteFlights(t)[0], id = uid('own')
+  const instant = (wall: string, code: string) => zonedToUtc(wall.slice(0, 10), +wall.slice(11, 13) * 60 + +wall.slice(14, 16), airportTz(code) ?? 'UTC')
+  const slices = times?.map((x, i) => {
+    const { from, to } = need(q.slices[i], 'Flight'), a = instant(x.depart, from), b = instant(x.arrive, to), minutes = Math.round((b.getTime() - a.getTime()) / 6e4)
+    if (!(minutes > 0 && minutes <= 4320)) throw new PlanError('A flight must land after it leaves, and within three days')
+    return { minutes, segments: [{ from, to, carrier: 'Your flight', number: x.number || undefined, depart: a.toISOString(), arrive: b.toISOString() }] }
+  }) ?? need(base, 'Flight').slices
+  const start = times ? times[0].depart.slice(0, 10) : t.start, days = times?.[1] ? diffDays(start, times[1].depart.slice(0, 10)) + 1 : t.days
+  if (days < 1 || days > 180) throw new PlanError('The flight back leaves before you arrive')
+  const next: Trip = { ...t, start, days, flightLocked: true }
+  next.flight = { id, slices, price, cabin: t.cabin, bags: null, refundable: null, selfTransfer: false, source: { provider: 'You', retrievedAt: new Date().toISOString(), dataType: 'user' }, quoted: flightTerms(next) }
+  return stamp(times ? fitNights(next) : next)
+}
+/** Something on the way runs late. Later dates follow, and nights shrink so the flight home still works. */
+export function delay(t: Trip, target: string, minutes: number): Trip {
+  const later = (iso: string) => new Date(Date.parse(iso) + minutes * 6e4).toISOString()
+  let next = t
+  if (target.startsWith('flight-') && t.flight?.slices[+target.slice(7)]) next = { ...t, flight: { ...t.flight, slices: t.flight.slices.map((s, i) => (i !== +target.slice(7) ? s : { ...s, segments: s.segments.map((g) => ({ ...g, depart: later(g.depart), arrive: later(g.arrive) })) })) } }
+  else {
+    const i = t.stops.findIndex((s) => target === `leg-${s.id}`)
+    if (!t.legs[i]) throw new PlanError('That journey is not part of this trip')
+    next = { ...t, legs: t.legs.with(i, { ...t.legs[i], minutes: t.legs[i].minutes + minutes }) }
+  }
+  try { return fitNights(next) } catch { return stamp(next) }
+}
+/** Chooses again every connection nobody fixed, after the traveller names a preferred way to move. */
+export const releg = (t: Trip): Trip => { let date = t.start; return stamp({ ...t, legs: t.legs.map((l, i) => { date = addDays(date, t.stops[i].nights); return l.locked ? l : defaultLeg(t.stops[i].cityId, t.stops[i + 1].cityId, date, t.road ? 'drive' : t.prefer) }) }) }
 export const tzOfStop = (t: Trip, stopId: string) => city(t.stops.find((s) => s.id === stopId)!.cityId).tz

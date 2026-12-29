@@ -1,15 +1,18 @@
 import { convert, sum, times, usd } from './money.ts'
-import { dayCount, hops, stopSchedule } from './trip.ts'
-import type { DataType, Money, Msg, Rates, StayOffer, Trip } from './types.ts'
+import { standing } from './providers.ts'
+import { dayCount, flightOutdated, flightTerms, hops, stayTerms, stopSchedule } from './trip.ts'
+import type { Money, Msg, Rates, Standing, StayOffer, Trip } from './types.ts'
 import { city } from './world.ts'
 
 export type Line = {
-  id: string; category: string; label: Msg; money: Money; original: Money; dataType: DataType | 'user'
+  id: string; category: string; label: Msg; money: Money; original: Money; dataType: Standing
   state: 'estimated' | 'confirmed'; paid: boolean; stopId?: string; unknown?: Msg
 }
 export type Budget = {
   currency: string; lines: Line[]; total: Money; subtotal: Money; contingency: Money; confirmed: Money; paid: Money; remaining: Money
   perPerson: Money; perDay: Money; byCategory: [string, Money][]; byStop: [string, Money][]; exposure: [string, Money][]; unknowns: Msg[]
+  /** The part of the subtotal that somebody quoted or paid. The rest is ATLAS's estimate. */
+  real: Money
 }
 
 /** ATLAS planning allowances in USD per visit, not ticket prices. */
@@ -21,16 +24,16 @@ export function budget(trip: Trip, rates: Rates): Budget {
   const cur = trip.budget.currency, party = trip.travelers.length
   const lines: Line[] = []
   const add = (l: Omit<Line, 'money' | 'paid'>) => lines.push({ ...l, money: convert(l.original, cur, rates), paid: trip.paid.includes(l.id) })
-  if (trip.flight) add({ id: 'flight', category: 'flights', label: ['Flights for {n}', { n: party }], original: trip.flight.price, dataType: trip.flight.source.dataType, state: 'estimated' })
-  if (trip.flight?.bags === 0) lines.push({ id: 'bag-note', category: 'baggage', label: ['Checked baggage'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'estimated', state: 'estimated', paid: false, unknown: ['No checked bag in this fare; the airline fee is unknown'] })
+  if (trip.flight) add({ id: 'flight', category: 'flights', label: ['Flights for {n}', { n: party }], original: trip.flight.price, dataType: flightOutdated(trip) ? 'expired' : standing(trip.flight, flightTerms(trip)), state: 'estimated' })
+  if (trip.flight?.bags === 0) lines.push({ id: 'bag-note', category: 'baggage', label: ['Checked baggage'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'unknown', state: 'estimated', paid: false, unknown: ['No checked bag in this fare; the airline fee is unknown'] })
   const sched = stopSchedule(trip)
   trip.stops.forEach((s, i) => {
     const c = city(s.cityId)
     if (s.stay) {
       const n = rooms(s.stay, party) * s.nights
-      add({ id: `stay-${s.id}`, category: 'accommodation', stopId: s.id, label: ['{name}, {n} nights', { name: s.stay.name, n: s.nights }], original: times(s.stay.nightly, n), dataType: s.stay.source.dataType, state: 'estimated', unknown: s.stay.mandatoryFees ? undefined : ['Local taxes and fees are unknown for {name}', { name: s.stay.name }] })
-      if (s.stay.mandatoryFees?.amount) add({ id: `fees-${s.id}`, category: 'fees', stopId: s.id, label: ['Mandatory stay fees, {city}', { city: c.name }], original: times(s.stay.mandatoryFees, n), dataType: s.stay.source.dataType, state: 'estimated' })
-    } else lines.push({ id: `stay-${s.id}`, category: 'accommodation', stopId: s.id, label: ['No accommodation chosen in {city}', { city: c.name }], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'estimated', state: 'estimated', paid: false, unknown: ['Accommodation in {city} is not chosen, so it is missing from the total', { city: c.name }] })
+      add({ id: `stay-${s.id}`, category: 'accommodation', stopId: s.id, label: ['{name}, {n} nights', { name: s.stay.name, n: s.nights }], original: times(s.stay.nightly, n), dataType: standing(s.stay, stayTerms(trip, sched[i])), state: 'estimated', unknown: s.stay.mandatoryFees ? undefined : ['Local taxes and fees are unknown for {name}', { name: s.stay.name }] })
+      if (s.stay.mandatoryFees?.amount) add({ id: `fees-${s.id}`, category: 'fees', stopId: s.id, label: ['Mandatory stay fees, {city}', { city: c.name }], original: times(s.stay.mandatoryFees, n), dataType: standing(s.stay, stayTerms(trip, sched[i])), state: 'estimated' })
+    } else lines.push({ id: `stay-${s.id}`, category: 'accommodation', stopId: s.id, label: ['No accommodation chosen in {city}', { city: c.name }], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'unknown', state: 'estimated', paid: false, unknown: ['Accommodation in {city} is not chosen, so it is missing from the total', { city: c.name }] })
     // Travel days count half for food: the arrival and departure days are partly spent in transit
     add({ id: `food-${s.id}`, category: 'food', stopId: s.id, label: ['Food in {city}', { city: c.name }], original: usd((c.food * party * trip.foodLevel * (s.nights + (i === trip.stops.length - 1 ? 0.5 : 0))) / 100), dataType: 'estimated', state: 'estimated' })
     if (!trip.road) {
@@ -50,13 +53,13 @@ export function budget(trip: Trip, rates: Rates): Budget {
   }
   // One line for all of them: their price is not known, so it is said and never counted as free
   const open = trip.items.filter((i) => !i.cost && i.costBasis === 'unknown')
-  if (open.length) lines.push({ id: 'items-unknown', category: 'activities', label: ['Activities with no known price'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'estimated', state: 'estimated', paid: false, unknown: [open.length === 1 ? 'The price of {list} is unknown' : '{n} activities have no known price: {list}', { n: open.length, list: open.map((i) => i.title).join(', ') }] })
+  if (open.length) lines.push({ id: 'items-unknown', category: 'activities', label: ['Activities with no known price'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'unknown', state: 'estimated', paid: false, unknown: [open.length === 1 ? 'The price of {list} is unknown' : '{n} activities have no known price: {list}', { n: open.length, list: open.map((i) => i.title).join(', ') }] })
   if (trip.road) {
     const r = trip.road, km = trip.legs.reduce((s, l) => s + l.km, 0), nights = trip.stops.reduce((s, x) => s + x.nights, 0)
     add({ id: 'fuel', category: r.fuel === 'electric' ? 'charging' : 'fuel', label: ['{km} km at {rate} per 100 km', { km: Math.round(km), rate: `${r.per100km} ${r.fuel === 'electric' ? 'kWh' : 'L'}` }], original: times(r.fuelPrice, (km * r.per100km) / 100), dataType: 'estimated', state: 'estimated' })
     if (r.vehicle === 'rental') add({ id: 'rental', category: 'rental car', label: ['Rental car, {n} days', { n: nights }], original: times(r.rentalPerDay, nights), dataType: 'estimated', state: 'estimated' })
     add({ id: 'parking', category: 'parking', label: ['Parking, {n} nights', { n: nights }], original: times(r.parkingPerNight, nights), dataType: 'estimated', state: 'estimated' })
-    lines.push({ id: 'tolls', category: 'tolls', label: ['Tolls and vignettes'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'estimated', state: 'estimated', paid: false, unknown: ['Toll and vignette costs are unknown: no toll price source is connected'] })
+    lines.push({ id: 'tolls', category: 'tolls', label: ['Tolls and vignettes'], original: usd(0), money: { amount: 0, currency: cur }, dataType: 'unknown', state: 'estimated', paid: false, unknown: ['Toll and vignette costs are unknown: no toll price source is connected'] })
   }
   const nightsTotal = sched.reduce((s, x) => s + x.nights, 0), days = dayCount(trip)
   for (const e of trip.expenses) {
@@ -68,10 +71,11 @@ export function budget(trip: Trip, rates: Rates): Budget {
 
   const total = (ls: Line[]) => sum(ls.map((l) => l.money), cur)
   const group = (key: (l: Line) => string | undefined): [string, Money][] => [...Map.groupBy(lines.filter((l) => key(l) !== undefined), (l) => key(l)!)].map(([k, ls]): [string, Money] => [k, total(ls)]).filter(([, m]) => m.amount).sort((a, b) => b[1].amount - a[1].amount)
+  const real = total(lines.filter((l) => l.paid || ['live', 'cached', 'user'].includes(l.dataType)))
   const subtotal = total(lines), contingency = times(subtotal, trip.contingencyPct / 100)
   const all = sum([subtotal, contingency], cur)
   return {
-    currency: cur, lines, subtotal, contingency, total: all, confirmed: total(lines.filter((l) => l.state === 'confirmed')), paid: total(lines.filter((l) => l.paid)),
+    currency: cur, lines, real, subtotal, contingency, total: all, confirmed: total(lines.filter((l) => l.state === 'confirmed')), paid: total(lines.filter((l) => l.paid)),
     remaining: { currency: cur, amount: trip.budget.amount - all.amount }, perPerson: times(all, 1 / party), perDay: times(all, 1 / Math.max(1, days)),
     byCategory: group((l) => l.category), byStop: group((l) => l.stopId),
     exposure: [...Map.groupBy(lines, (l) => l.original.currency)].map(([k, ls]): [string, Money] => [k, total(ls)]).filter(([, m]) => m.amount), unknowns: lines.flatMap((l) => (l.unknown ? [l.unknown] : [])),
