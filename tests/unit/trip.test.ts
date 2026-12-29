@@ -176,7 +176,7 @@ describe('commands', () => {
     expect(of('¿qué puedo hacer en Tokio si llueve?')).toBeUndefined()
     const more = run(t, 'updateTripConstraints', interpretEdit('3 people', ctx(t))!.edits[0].args)
     expect(more.travelers.length).toBe(3)
-    expect(diffTrips(t, more, rates).map((m) => m[0])).toContain('{a} travellers becomes {b}')
+    expect(diffTrips(t, more, rates).map((m) => m[0])).toContain('Travellers: from {a} to {b}')
   })
   test('an edit replaces, dates and sizes a city, and says what it could not use', () => {
     const t = plan(), [tokyo, , osaka] = t.stops, of = (s: string) => interpretEdit(s, ctx(t))

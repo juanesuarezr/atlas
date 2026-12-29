@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | 1 | MapLibre GL 6 globe instead of CesiumJS | One renderer from space to a street with vector tiles, 3D buildings and terrain, no token. Cesium's imagery and buildings need an ion account. | No photorealistic 3D tiles |
 | 2 | One TypeScript package instead of a monorepo | One domain model shared by browser, API and tests. Twelve packages would have been mostly empty. | Boundaries are kept by review, not by packages |
-| 3 | Vite and Hono instead of Next.js | A local app with one page has nothing to render on a server | A hosted version would need its own setup |
+| 3 | Vite and Hono instead of Next.js | A local app with one page has nothing to render on a server | Search engines saw nothing until decision 28 |
 | 4 | Exact optimizer in TypeScript instead of OR-Tools in Python | Trips have 9 stops or fewer. The full answer takes well under half a second, in the browser, offline. Tests compare it with brute force. | Beyond 9 stops it declines |
 | 5 | Commands as the only way to change a trip | Buttons, text and the agent obey the same rules and locks | A new edit needs a command |
 | 6 | Agent works on a draft and proposes | The person decides. A wrong tool call costs nothing. | One extra click |
@@ -27,3 +27,12 @@
 | 23 | One variable, `ATLAS_PUBLIC_URL`, separates the owner's copy from a public one | Everything risky closes together, and a forgotten setting leaves the site closed rather than open | Limits are counted per server, in memory |
 | 24 | On a public site the AI has a daily limit and the simple planner takes over | The owner pays for each question. Gemini's free tier also may not serve visitors in Europe ([terms](https://aistudio.google.com/docs/terms), read 28 December 2026) | After the limit, only common requests are understood |
 | 25 | The public copy runs on Cloudflare Workers, without AI | Same Hono API, files served free of charge, limits per visitor built in | 10 ms of processor time per request on the free plan, and no AI until there is a shared daily counter |
+| 26 | The catalogue of attractions loads after the first screen | It was 391 KB that nobody needs to type a sentence. The page is usable in 2.8 s instead of 7 on a slow phone | Panels wait for it, and code must not read it at start |
+| 27 | A visitor's own AI runs in their tab, not through the Worker | ATLAS never holds a stranger's key and pays nothing | Two more hosts in the security policy, and no OpenAI, which does not let pages read its answers |
+| 28 | Plain pages written at build time instead of a server that renders | Twelve routes do not justify changing the framework | Costs on those pages are from the day of the build |
+| 29 | A found city carries its own data in its id | No database of cities to keep, and links keep working | Long ids, and older versions cannot read those trips |
+| 30 | Prices keep the terms they were asked for | Any change of dates, nights or people expires them everywhere at once, with no list of cases to remember | Prices saved before this have no terms and expire only by time |
+| 31 | What-if and delays make a proposal | Trying something must never risk the plan | One more press to accept |
+| 32 | Zod without generated code (`jitless`) | The security policy forbids it, and Firefox reported each attempt | Checks are slightly slower, not noticeable |
+| 33 | Dynamic programming stays, no constraint solver | Same answer in under half a second up to 9 cities, with no extra megabytes | A new kind of rule needs code |
+| 34 | No accounts, sync or votes yet | They need a server with personal data, running costs and someone responsible. Links and files cover moving a trip | Two people cannot edit the same trip |

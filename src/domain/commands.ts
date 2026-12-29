@@ -58,7 +58,14 @@ export function tripState(t: Trip) {
 export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
   const out: Msg[] = []
   const name = (id: string) => city(id).name
-  for (const s of b.stops) { const o = a.stops.find((x) => x.id === s.id); if (!o) out.push(['Adds {city}, {n} nights', { city: name(s.cityId), n: s.nights }]); else { if (o.nights !== s.nights) out.push(['{city}: {a} nights becomes {b}', { city: name(s.cityId), a: o.nights, b: s.nights }]); if (o.stay?.id !== s.stay?.id) out.push(['{city}: stay at {name}', { city: name(s.cityId), name: s.stay?.name ?? '?' }]) } }
+  // What it costs comes first: a long list is folded, and nobody should approve without seeing this
+  const ma = metrics(a, rates), mb = metrics(b, rates), hours = Math.round((mb.minutes - ma.minutes) / 60), left = mb.conflicts - ma.conflicts
+  const old = conflicts(b).filter((c) => c.id.startsWith('price-') && !conflicts(a).some((x) => x.id === c.id)).length
+  if (a.budget.currency === b.budget.currency && ma.total !== mb.total) out.push(['Estimated total goes from {money} to {money2}', { money: `${ma.total}`, money2: `${mb.total}` }])
+  if (hours) out.push([hours < 0 ? '{n}h less in transit' : '{n}h more in transit', { n: Math.abs(hours) }])
+  if (left > 0) out.push(['{n} plans no longer fit and need attention', { n: left }])
+  if (old) out.push([old === 1 ? '1 of your prices needs checking again' : '{n} of your prices need checking again', { n: old }])
+  for (const s of b.stops) { const o = a.stops.find((x) => x.id === s.id); if (!o) out.push(['Adds {city}, {n} nights', { city: name(s.cityId), n: s.nights }]); else { if (o.nights !== s.nights) out.push(['{city}: {a} nights becomes {b}', { city: name(s.cityId), a: o.nights, b: s.nights }]); if (o.stay?.id !== s.stay?.id) out.push([invented(s.stay) ? '{city}: {name}' : '{city}: stay at {name}', { city: name(s.cityId), name: s.stay?.name ?? '?' }]) } }
   for (const s of a.stops) if (!b.stops.some((x) => x.id === s.id)) out.push(['Removes {city}', { city: name(s.cityId) }])
   const shared = (t: Trip, o: Trip) => t.stops.filter((s) => o.stops.some((x) => x.id === s.id)).map((s) => s.id).join()
   if (shared(a, b) !== shared(b, a)) out.push(['New order: {order}', { order: b.stops.map((s) => name(s.cityId)).join(' → ') }])
@@ -66,16 +73,10 @@ export function diffTrips(a: Trip, b: Trip, rates: Rates): Msg[] {
   else for (const [i, s] of (b.flight?.slices ?? []).entries()) { const g = s.segments.at(-1)!, tz = i ? city(b.originId).tz : b.stops[0] && city(b.stops[0].cityId).tz, at = tz && local(g.arrive, tz); if (at && g.arrive !== a.flight!.slices[i]?.segments.at(-1)!.arrive) out.push(['The flight to {to} lands on {d} at {time}', { to: g.to, d: at.date, time: clock(at.minutes) }]) }
   for (const i of b.items) { const o = a.items.find((x) => x.id === i.id); if (!o) out.push(['Adds {item}', { item: i.title }]); else if (o.day !== i.day || o.start !== i.start) out.push(['Moves {item} to day {d}, {time}', { item: i.title, d: i.day + 1, time: clock(i.start) }]) }
   for (const i of a.items) if (!b.items.some((x) => x.id === i.id)) out.push(['Removes {item}', { item: i.title }])
-  if (a.travelers.length !== b.travelers.length) out.push(['{a} travellers becomes {b}', { a: a.travelers.length, b: b.travelers.length }])
+  if (a.travelers.length !== b.travelers.length) out.push(['Travellers: from {a} to {b}', { a: a.travelers.length, b: b.travelers.length }])
   if (a.start !== b.start || a.days !== b.days) out.push(['Dates: {start}, {n} days', { start: b.start, n: b.days }])
   if (a.budget.currency === b.budget.currency && a.budget.amount !== b.budget.amount) out.push(['Budget goes from {money} to {money2}', { money: `${a.budget.amount}`, money2: `${b.budget.amount}` }])
   for (const [i, l] of b.legs.entries()) { const o = a.legs[a.stops.findIndex((s, k) => s.id === b.stops[i].id && a.stops[k + 1]?.id === b.stops[i + 1].id)]; if (o && o.mode === l.mode && o.minutes !== l.minutes) out.push([l.minutes > o.minutes ? '{a} to {b}: {x} longer' : '{a} to {b}: {x} shorter', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), x: span(Math.abs(l.minutes - o.minutes)) }]); else if (o && o.mode !== l.mode) out.push(['{a} to {b}: by {name}', { a: name(b.stops[i].cityId), b: name(b.stops[i + 1].cityId), name: { train: 'train', bus: 'bus', drive: 'car', flight: 'plane', ferry: 'ferry' }[l.mode] }]) }
-  const ma = metrics(a, rates), mb = metrics(b, rates), hours = Math.round((mb.minutes - ma.minutes) / 60), left = mb.conflicts - ma.conflicts
-  const old = conflicts(b).filter((c) => c.id.startsWith('price-') && !conflicts(a).some((x) => x.id === c.id)).length
-  if (old) out.push([old === 1 ? '1 of your prices needs checking again' : '{n} of your prices need checking again', { n: old }])
-  if (hours) out.push([hours < 0 ? '{n}h less in transit' : '{n}h more in transit', { n: Math.abs(hours) }])
-  if (left > 0) out.push(['{n} plans no longer fit and need attention', { n: left }])
-  if (a.budget.currency === b.budget.currency && ma.total !== mb.total) out.push(['Estimated total goes from {money} to {money2}', { money: `${ma.total}`, money2: `${mb.total}` }])
   return out
 }
 

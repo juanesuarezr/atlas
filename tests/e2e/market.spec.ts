@@ -80,7 +80,7 @@ test('a city ATLAS does not bring is found by name, planned and kept', async ({ 
 test('what if adds up without touching the saved trip, and can be kept to compare', async ({ page }) => {
   await japan(page); await saved(page); const before = JSON.stringify(await saved(page))
   await mode(page, 'Compare'); await button(page, 'One more traveller').click(); await button(page, 'A week later').click()
-  const box = page.locator('.proposal'); await expect(box).toContainText('Dates:'); await expect(box).toContainText('1 travellers becomes 2')
+  const box = page.locator('.proposal'); await expect(box).toContainText('Dates:'); await expect(box).toContainText('Travellers: from 1 to 2')
   expect(JSON.stringify(await saved(page))).toBe(before)
   await button(page, 'Keep as a scenario').click(); await expect(box).toBeHidden(); await expect(page.locator('.mode-compare thead th')).toHaveCount(3)
 })

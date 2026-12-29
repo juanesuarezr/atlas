@@ -160,3 +160,8 @@ describe('what if', () => {
     expect(x.stops[0].stay).toEqual(t.stops[0].stay); expect(x.stops[1].stay!.comfort).toBeLessThan(t.stops[1].stay!.comfort)
   })
 })
+
+test('a proposal says what it costs before anything else', () => {
+  const t = plan(), x = execute('updateTripConstraints', { days: t.days + 4, travelers: 2 }, ctx(t)).trip!, said = diffTrips(t, x, rates).map(([m]) => m)
+  expect(said.length).toBeGreaterThan(6); expect(said[0]).toBe('Estimated total goes from {money} to {money2}')
+})

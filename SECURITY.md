@@ -16,6 +16,8 @@ By default ATLAS runs on one computer for one person and has no accounts. Set `A
 
 The agent edits a server-side draft through validated commands. It has no tool to book, pay, cancel, unlock, share or approve. A final check discards any draft that changed something locked or confirmed. Place names and notes are passed as data, and the browser asks you before applying a proposal. Prompt injection can still make a model give a bad suggestion, so read the proposal.
 
+On a public site a visitor can use **their own** Gemini or Claude key. It stays in the memory of that tab and goes only to Google or Anthropic, never to ATLAS. See [AI architecture](docs/AI_ARCHITECTURE.md) and the [security review](docs/SECURITY_REVIEW.md).
+
 ## A copy for other people
 
 `ATLAS_PUBLIC_URL` turns on the public mode:
@@ -35,7 +37,8 @@ Trips stay in each visitor's browser, so the server has nothing to leak. A share
 
 - Cloudflare serves the files with TLS and the headers in `public/_headers`. Only `/api/` runs code, and it answers nothing until `ATLAS_PUBLIC_URL` is set.
 - The limit per visitor is Cloudflare's own, counted in each of its locations, with the address Cloudflare saw.
-- There is no AI there. Turning it on needs a daily counter shared by every copy of the program (a Durable Object) and a spending limit with the AI provider.
+- There is no AI paid by the owner there. Turning it on needs a daily counter shared by every copy of the program and a spending limit with the AI provider. The [design](docs/AI_ARCHITECTURE.md#a-shared-ai-design-not-built) is written, not built.
+- How to try it, publish it and go back: [Deployment](docs/DEPLOYMENT.md).
 - Your `.env` is never uploaded. A provider key goes in with `npx wrangler secret put NAME`.
 
 On any other host, the counters live in memory and restart with the process, so use a shared store when it runs on more than one server.

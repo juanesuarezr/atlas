@@ -2,7 +2,7 @@
 
 ```sh
 npm install
-npx playwright install chromium   # once, for the browser tests
+npx playwright install chromium firefox webkit   # once, for the browser tests
 npm run dev
 npm run typecheck && npm run lint && npm test && npm run e2e
 ```
@@ -19,4 +19,4 @@ Rules that keep ATLAS honest:
 6. Interface text is written in English inside `t()`. `npm test` lists what `src/web/es.ts` is missing.
 7. New logic comes with a test. A deliberate shortcut gets a comment: `shortcut: <limit>, <when to upgrade>`.
 
-To add a city, edit `data/seed.ts` and run `npm run data`. To add a provider, see [docs/PROVIDER_STATUS.md](docs/PROVIDER_STATUS.md).
+To add a city, edit `data/seed.ts` and run `npm run data`. To add a provider, see [docs/PROVIDER_MATRIX.md](docs/PROVIDER_MATRIX.md).

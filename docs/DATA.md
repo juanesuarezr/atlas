@@ -30,7 +30,11 @@ Flight and accommodation estimates come from formulas in `src/domain/providers.t
 
 If you publish a modified version of the guide files, share it under the same licence.
 
-## Loaded while you use it
+## Asked for while you use it
+
+Cities outside the bundled list come from [GeoNames](https://www.geonames.org) (CC BY 4.0) through Open-Meteo, and their recommendations from the Wikivoyage article, with the same credit.
+
+## Map layers, loaded while you use it
 
 | Layer | Source | Terms |
 | --- | --- | --- |

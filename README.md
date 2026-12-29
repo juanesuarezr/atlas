@@ -1,66 +1,84 @@
 # ATLAS
 
-**The world is your itinerary.** A local-first travel planner whose interface is a real 3D globe.
+**The world is your itinerary.** Say where from, how long and how much. ATLAS shows what fits, what each choice costs in money and hours, and what it does not know.
+
+**Try it: [findatlas.world](https://findatlas.world)**. Free beta, no account.
 
 ![Japan plan on the globe](docs/screenshots/plan.jpg)
 
-Say "from Bogotá to Japan for 15 days with $3,500: Tokyo, Kyoto and Osaka, incredible food" and ATLAS draws the route, recommends how to move between places, fills every day around real opening hours, adds up the budget and offers better versions of the same trip. Or browse it like a market: pick cities or a ready route, open each one, and add what you like. Everything stays editable, and nothing leaves your computer except the requests listed below.
+Most tools show one flight or one hotel at a time. ATLAS adds up the whole trip, compares versions of it, and tells you how sure each number is. The plan stays in your browser and works offline.
 
-It works with **no account and no API key**. Without a connected provider ATLAS is an itinerary planner: flights and stays are plain estimates for the budget, never offers, with links to real prices for your dates and a field to save the price you found.
+## What you can do
 
-## Run it
-
-Needs Node 22.18 or newer (developed on Node 26) and a browser with WebGL 2.
-
-```sh
-npm install
-npm start        # production build: http://127.0.0.1:3000, API on http://127.0.0.1:8000
-npm run dev      # the same with hot reload
-```
-
-If a port is taken the next free one is used and printed. To add keys, `cp .env.example .env`, fill in what you have, restart. **Settings and connections** in the app shows what is really connected.
-
-## What it does
-
-- **Explore**: 126 cities and 12 ready routes across countries, priced from your city, dates, budget and tastes. Build a route city by city and see how to travel each leg.
-- **City pages**: what to do, tour operators, food, stays, live weather and how to get there. Recommendations come from Wikivoyage travellers, with links to Google Maps, Viator, GetYourGuide, Tripadvisor, Booking.com and others for the same city and dates.
-- **Between places**: train, bus, ferry, car or plane compared, with real departures where operators publish open timetables.
-- **Your currency**: chosen from your country the first time, changed in one click.
-- **Plan**: route, flights, stays, days, road and preparation, all editing one trip, with conflicts found in each city's own time zone and a suggested fix.
-- **Where should I stay?**: the area closest to your own plans. With a hotel provider connected, it ranks real places by the stay plus the transport your itinerary would need from there.
-- **Compare**: an exact optimizer returns the cheapest, fastest, least tiring and best balanced versions, and tables up to five scenarios. The original is never overwritten.
-- **Budget**: whole minor units, original currencies kept, unknown costs listed (activities included) instead of counted as zero.
-- **Preview my trip**: a camera flight through the itinerary, with pause, speed, image and video capture.
-- **Travel**: today, next activity, directions, current weather, your booking files, works offline.
-- **Road trips**: real roads, elevation, fuel or charging, daily driving limit, viewpoints and chargers along the way.
-- **AI agent** (optional): press **Connect an AI** and pick Claude or ChatGPT (your own plan, through Claude Code or Codex already signed in on this computer) or paste a Gemini, Claude or OpenAI key. It edits a draft through 40 validated tools. You approve before anything changes.
-- **Share by link**: the plan travels inside the link, without names, notes or expenses. Whoever opens it decides whether to keep it.
-- English and Spanish. Undo, versions, JSON, ICS, CSV, GeoJSON and print.
-
-## Where data goes
-
-Trips and attached files live in this browser. The browser asks NASA GIBS, EOX, OpenFreeMap and the AWS terrain tiles for map tiles, and Wikimedia for photos (and Tripadvisor's image server, only with a Viator key). The local API sends coordinates to Valhalla (routes), Open-Meteo (weather), Transitous (timetables) and Overpass (places along a road), nothing to Frankfurter but a request for rates, route, dates and number of travellers to Kiwi.com and trivago if you turn on `ATLAS_REAL_PRICES`, search terms to Duffel, Viator or Ticketmaster if you add their keys, and your trip and message to an AI provider if you configure one.
-
-To let other people open your copy, read [A copy for other people](SECURITY.md#a-copy-for-other-people) first.
-
-## Screens
+- **Explore**: 126 cities and 12 ready routes with a cost from your city, dates and budget. Any other city can be found by name.
+- **Plan**: route, days, flights, stays, budget and comparison of one trip. Clashes are found in local time, with a suggested fix.
+- **Compare**: an [exact search](docs/OPTIMIZATION_ENGINE.md) gives the cheapest, fastest, least tiring, longest at the destination and best balanced versions, with the reasons.
+- **What if**: one more traveller, two more days, by train, without a city. It is a proposal until you accept it.
+- **Where should I stay?**: the area within a 20 minute walk of your own plans.
+- **Travel**: what is next, how to get there, your booking files and expenses, offline. If a flight is late, see what moves and approve it.
+- **Preview**: fly over your trip, and save an image or a video.
+- Share by link, or export as JSON, calendar, CSV, GeoJSON or print. English and Spanish. Your currency.
 
 | | |
 | --- | --- |
 | ![Exploring destinations](docs/screenshots/explore.jpg) | ![A city page](docs/screenshots/city.jpg) |
-| ![A route between countries](docs/screenshots/route.jpg) | ![Budget](docs/screenshots/budget.jpg) |
-| ![Days with a real walking route](docs/screenshots/day.jpg) | ![Comparing versions of a trip](docs/screenshots/compare.jpg) |
-| ![Where should I stay](docs/screenshots/stays.jpg) | ![Preview flight](docs/screenshots/preview.jpg) |
+| ![A route between countries](docs/screenshots/route.jpg) | ![Days with a real walking route](docs/screenshots/day.jpg) |
+| ![Comparing versions of a trip](docs/screenshots/compare.jpg) | ![What if, as a proposal](docs/screenshots/whatif.jpg) |
+| ![Where should I stay](docs/screenshots/stays.jpg) | ![Budget](docs/screenshots/budget.jpg) |
 
-## Documentation
+![Plan, days and travel on a phone](docs/screenshots/phone.jpg)
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/DECISIONS.md)
-- [Providers: status, keys and adding one](docs/PROVIDER_STATUS.md)
-- [Data sources and licences](docs/DATA.md)
-- [Test results and measurements](docs/TEST_RESULTS.md)
-- [Known limitations](docs/KNOWN_LIMITATIONS.md) and [progress](docs/PROGRESS.md)
-- [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
+Real screenshots of this version, 29 December 2026. The phone ones come from an emulated screen.
+
+## What is real and what is estimated
+
+| Real | Estimated by ATLAS, and marked | Never shown |
+| --- | --- | --- |
+| Roads and walking routes, weather, exchange rates, published timetables, attractions, opening hours where known | Flights, hotels, food, local transport, fares between cities | Invented hotels, availability, reviews or safety scores |
+
+**ATLAS does not sell anything.** It links to the sites that do, and you can save the price you found. That price expires if you change dates or people. Costs nobody knows are listed, not counted as zero.
+
+## Run it on your computer
+
+Needs Node 22.18 or newer and a browser. Without WebGL 2 everything works except the globe.
+
+```sh
+npm install
+npm start        # http://127.0.0.1:3000, API on http://127.0.0.1:8000
+npm run dev      # the same with hot reload
+```
+
+**No key is needed.** To add one, `cp .env.example .env`, fill in what you have and restart. **Settings and connections** in the app shows what is really connected.
+
+| | Public site | Your computer |
+| --- | --- | --- |
+| Everything above | Yes | Yes |
+| Real flight and hotel prices | No, permission is missing | `ATLAS_REAL_PRICES=on`, personal use only |
+| Duffel flights | No | Tested with its test system only |
+| Tours (Viator) and events (Ticketmaster) | No | With your key. **Experimental: never tried with a real one** |
+| AI | Your Gemini or Claude key, only in your tab. **Experimental** | Your Claude or ChatGPT plan, a key, or a local model |
+
+Each provider, its terms and how to add one: [Provider matrix](docs/PROVIDER_MATRIX.md).
+
+## Where data goes
+
+Trips and files live in your browser. The browser asks NASA, EOX, OpenFreeMap and AWS for map tiles, and Wikimedia for photos. The local API sends coordinates to Valhalla, Open-Meteo, Transitous and Overpass, and the names of cities you search to Open-Meteo and Wikivoyage. It sends route, dates and number of travellers to a price provider only if you turn it on, and your trip and message to an AI only if you connect one. There is no analytics.
+
+To let other people open your copy, read [A copy for other people](SECURITY.md#a-copy-for-other-people) first.
+
+## How it is built
+
+TypeScript, React, MapLibre and Hono. A pure trip model (`src/domain`), a small API (`src/server`) that runs on Node and on Cloudflare Workers, and the interface (`src/web`). Buttons, typed requests and the AI change a trip through the same validated commands.
+
+| To know | Read |
+| --- | --- |
+| How it works | [Architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md), [optimizer](docs/OPTIMIZATION_ENGINE.md), [AI](docs/AI_ARCHITECTURE.md), [design](docs/DESIGN_SYSTEM.md) |
+| What to trust | [Known limitations](docs/KNOWN_LIMITATIONS.md), [tests](docs/TEST_RESULTS.md), [performance](docs/PERFORMANCE_REPORT.md), [security review](docs/SECURITY_REVIEW.md) |
+| Where it is going | [Strategy](docs/PRODUCT_STRATEGY.md), [audit](docs/PRODUCT_AUDIT.md), [competition](docs/COMPETITIVE_ANALYSIS.md), [metrics](docs/PRODUCT_METRICS.md), [progress](docs/IMPLEMENTATION_PROGRESS.md) |
+| Running a copy | [Deployment](docs/DEPLOYMENT.md), [security](SECURITY.md) |
+
+Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
-The source code is [MIT](LICENSE). Map tiles, datasets, photos and any commercial travel data keep their own terms, listed in [docs/DATA.md](docs/DATA.md). The code licence grants no right to redistribute provider data.
+The code is [MIT](LICENSE). Map tiles, datasets, photos and commercial travel data keep their own terms, listed in [docs/DATA.md](docs/DATA.md).

@@ -39,7 +39,7 @@ test('the AI of the visitor answers from their own tab, and ATLAS never sees the
   await expect(page.locator('dialog [role=alert]')).toContainText('does not look like'); await page.getByLabel(/Key for Gemini/).fill(`sk-proj-${'x'.repeat(40)}`); await button(page, 'Connect').click(); await expect(page.locator('dialog [role=alert]')).toContainText('do not work from a web page'); await page.getByLabel(/Key for Gemini/).fill(KEY); await button(page, 'Connect').click()
   await expect(page.locator('.notice')).toContainText('You are talking to Gemini')
   await page.locator('#ask').fill('we are three'); await page.keyboard.press('Enter')
-  await expect(page.locator('.proposal')).toContainText('1 travellers becomes 3'); await expect(page.locator('.chat')).toContainText('I propose three travellers.')
+  await expect(page.locator('.proposal')).toContainText('Travellers: from 1 to 3'); await expect(page.locator('.chat')).toContainText('I propose three travellers.')
   expect((await saved(page)).travelers).toHaveLength(1); expect(seen).toEqual([])
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(KEY)
   await page.reload(); await button(page, 'Settings and connections').click(); await expect(page.locator('dialog')).toContainText('Simple planner, no AI')

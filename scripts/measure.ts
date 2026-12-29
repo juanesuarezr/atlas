@@ -17,7 +17,7 @@ const build = page.getByRole('button', { name: 'Build this trip' }), t0 = Date.n
 await build.click(); await page.locator('.stops .stop').nth(2).waitFor()
 const buildTripMs = Date.now() - t0
 const planned = await frames()
-await page.getByRole('navigation', { name: 'Modes' }).getByRole('button', { name: 'Compare' }).click()
+await page.getByRole('group', { name: 'Trip sections' }).getByRole('button', { name: 'Compare' }).click()
 const t1 = Date.now(); await page.getByRole('button', { name: 'Find better versions' }).click(); await page.locator('.report .offers > li').first().waitFor()
 const optimizeMs = Date.now() - t1
 await page.getByRole('button', { name: 'Preview my trip' }).click(); await page.waitForTimeout(3000)

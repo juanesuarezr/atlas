@@ -37,7 +37,7 @@ export function Settings() {
       <Button onClick={() => void refreshStatus()}>{t('Refresh')}</Button>
     </>}
     <h3>{t('Data and licences')}</h3>
-    <ul className="plain credits">{Object.values(ATTRIBUTION).map((a) => <li key={a} dangerouslySetInnerHTML={{ __html: a }} />)}<li>Wikidata (CC0), Wikimedia Commons ({t('credited per image')}), OurAirports ({t('public domain')}), Open-Meteo (CC BY 4.0), Frankfurter</li></ul>
+    <ul className="plain credits">{Object.values(ATTRIBUTION).map((a) => <li key={a} dangerouslySetInnerHTML={{ __html: a }} />)}<li>Wikidata (CC0), Wikimedia Commons ({t('credited per image')}), OurAirports ({t('public domain')}), Open-Meteo (CC BY 4.0), GeoNames (CC BY 4.0), Wikivoyage (CC BY-SA 4.0), Frankfurter</li></ul>
     <p className="hint">{t('Trips are saved only in this browser.')} <a href="/privacy.html" target="_blank">{t('Privacy and terms')}</a></p>
   </Dialog>
 }
