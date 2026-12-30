@@ -32,8 +32,8 @@ There are no accounts, passwords, payments or database.
 
 | # | Severity | Finding | State |
 | --- | --- | --- | --- |
-| S1 | Medium | `http://findatlas.world` answers without redirecting to `https://`. The first visit could be altered on a hostile network | Open. Needs the owner to turn on Always Use HTTPS. Browsers that visited once are covered by HSTS for a year |
-| S2 | Low | The policy names `generativelanguage.googleapis.com` and `api.anthropic.com` so visitors can use their own AI. That is two more places a compromised page could send data to | Accepted, removable if the feature is not wanted |
+| S1 | Medium | `http://findatlas.world` answers without redirecting to `https://`. The first visit could be altered on a hostile network | Fixed on 29 December 2026: Always Use HTTPS is on, and `http://` answers 301 |
+| S2 | Low | The policy names `generativelanguage.googleapis.com` and `api.anthropic.com` so visitors can use their own AI. That is two more places a compromised page could send data to | Accepted. The owner confirmed on 29 December 2026 that visitors may use their own key |
 | S3 | Low | A shared link holds the plan and cannot be revoked | By design, said before sharing |
 | S4 | Low | One library tried to build code from text, which the policy blocked and Firefox reported | Fixed: that mode is off |
 

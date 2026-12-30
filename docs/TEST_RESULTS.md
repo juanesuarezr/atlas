@@ -8,7 +8,7 @@ Run on 29 December 2026: Apple M5 with 16 GB, macOS, Node 26.7. Only results tha
 | Lint | `npm run lint` | No errors |
 | Unit and integration | `npm test` | 236 of 236 passed, 14 files |
 | Browser | `npm run e2e` | 69 of 69 passed, 4.3 minutes |
-| Browser, on GitHub | First run there, 29 December 2026 | 62 of 66 passed. The four failures are explained below and fixed; not yet repeated on GitHub |
+| Everything, on GitHub | [Run of 29 December 2026](https://github.com/juanesuarezr/atlas/actions/runs/52642095343) | Types, lint, 236 unit tests, and 68 browser tests passed. 1 skipped: its Firefox has no 3D |
 | Production build | `npm run build` | Succeeds |
 | Cloudflare program, on this computer | `wrangler dev` | See below |
 | Known vulnerabilities | `npm audit` | 0 |

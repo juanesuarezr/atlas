@@ -2,7 +2,7 @@
 
 Public address: https://findatlas.world, on Cloudflare Workers. Cloudflare serves the files. Only `/api/` runs code. There is no database, and trips stay in each browser.
 
-**Published on 29 December 2026**, version `402f1b94-3455-4f8a-8a40-89b80bfd5952`, with the owner's approval.
+**Published on 29 December 2026**, version `2c3a535d-fc41-4cca-92ce-648287429d57`, with the owner's approval.
 
 ## Before publishing
 
@@ -41,9 +41,9 @@ Then check, on the real site: the page opens, `/api/status` answers, a trip buil
 npx wrangler rollback <version id>
 ```
 
-It covers code and files together. Not rehearsed yet. Previous version, of 28 December 2026: `9527b5e6-52a4-466f-ab68-75c44f875d22`.
+It covers code and files together. Not rehearsed yet. Previous versions: `402f1b94-3455-4f8a-8a40-89b80bfd5952`, earlier on 29 December 2026, and `9527b5e6-52a4-466f-ab68-75c44f875d22`, of 28 December 2026.
 
-**What an older version does with newer trips:** it does not know cities outside the 126, so it sets those trips aside as damaged. A copy stays in that browser, but ATLAS does not bring it back by itself. Other trips open normally. So go back early, or fix forward once visitors have planned such trips.
+**What a version older than 29 December does with newer trips:** it does not know cities outside the 126, so it sets those trips aside as damaged. A copy stays in that browser, but ATLAS does not bring it back by itself. Other trips open normally. So go back early, or fix forward once visitors have planned such trips.
 
 ## Settings
 
@@ -57,7 +57,6 @@ It covers code and files together. Not rehearsed yet. Previous version, of 28 De
 
 ## Pending in the Cloudflare account
 
-- **Always Use HTTPS** is off, so `http://` answers without redirecting.
 - `www.findatlas.world` was not set up.
 
 ## Cost
